@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Basic Cycle Counts</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M25 19h-3a3 3 0 0 0-3 3v23a3 3 0 0 0 3 3h20a3 3 0 0 0 3-3V22a3 3 0 0 0-3-3h-3"/>
+    <rect x="25" y="16" width="14" height="7" rx="3"/>
+    <path d="m25 33 3 3 5-6M37 33h2M25 42h14"/>
+  </g>
+</svg>
