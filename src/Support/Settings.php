@@ -7,19 +7,32 @@ namespace Inventoros\Plugins\CycleCounts\Support;
 use Inventoros\Plugins\CycleCounts\Models\Setting;
 
 /**
- * Per-organization settings, stored in the plugin's own table so uninstalling
- * the plugin removes them with the table.
+ * Per-organization defaults for new counts, stored in the plugin's own table
+ * so uninstalling the plugin removes them with the table. Each count copies
+ * them when it is created, so changing a default never changes a count that
+ * is already running.
  */
 final class Settings
 {
     /**
      * Every setting and its default. Unknown keys are never stored.
      *
+     * tolerance_percent: a count further than this from the expected
+     *   quantity (as a percentage of it) asks for a recount.
+     * tolerance_value: ... or worth more than this (|difference| x unit
+     *   cost, core's adjustment value); null turns the value test off.
+     * require_second_counter: a recount must be done by someone else.
+     * max_recounts: recounts per line before it goes to review anyway.
+     * blind_by_default: new counts hide expected quantities from counters.
+     *
      * @var array<string, mixed>
      */
     public const DEFAULTS = [
-        'greeting' => 'Hello from Basic Cycle Counts',
-        'log_low_stock' => false,
+        'tolerance_percent' => 5,
+        'tolerance_value' => null,
+        'require_second_counter' => true,
+        'max_recounts' => 1,
+        'blind_by_default' => true,
     ];
 
     private function __construct(private readonly int $organizationId) {}
@@ -35,12 +48,7 @@ final class Settings
             throw new \InvalidArgumentException("Unknown Basic Cycle Counts setting \"{$key}\".");
         }
 
-        $row = Setting::query()
-            ->where('organization_id', $this->organizationId)
-            ->where('key', $key)
-            ->first();
-
-        return $row === null ? self::DEFAULTS[$key] : $row->value;
+        return $this->all()[$key];
     }
 
     /**
