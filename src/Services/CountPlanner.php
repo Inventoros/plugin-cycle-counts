@@ -32,7 +32,12 @@ use Inventoros\Plugins\CycleCounts\Support\Settings;
  *    whose home location it is);
  *  - sku: chosen products, in every bin that holds them;
  *  - audit: an existing draft core audit (for example one a core cycle
- *    count schedule generated), counted bin by bin.
+ *    count schedule generated, or one Advanced Cycle Counts made), counted
+ *    bin by bin.
+ *
+ * `location_ids` (sku and audit kinds) keeps only the lines of those bins;
+ * 0 stands for stock that is not in any location. Products left with no
+ * line stay uncounted on the core audit, which core leaves unchanged.
  */
 final class CountPlanner
 {
@@ -42,7 +47,7 @@ final class CountPlanner
     ) {}
 
     /**
-     * @param  array{kind: string, name?: string|null, location_id?: int|null, product_ids?: array<int, int>|null, stock_audit_id?: int|null, blind?: bool|null, assignee_user_id?: int|null, assignee_team_id?: int|null, due_on?: string|null, tolerance_percent?: float|int|string|null, tolerance_value?: float|int|string|null, require_second_counter?: bool|null, max_recounts?: int|null}  $data
+     * @param  array{kind: string, name?: string|null, location_id?: int|null, product_ids?: array<int, int>|null, stock_audit_id?: int|null, location_ids?: array<int, int>|null, blind?: bool|null, assignee_user_id?: int|null, assignee_team_id?: int|null, due_on?: string|null, tolerance_percent?: float|int|string|null, tolerance_value?: float|int|string|null, require_second_counter?: bool|null, max_recounts?: int|null}  $data
      *
      * @throws CountRefusal
      */
@@ -61,10 +66,18 @@ final class CountPlanner
 
         $this->assertAssignee($organizationId, $data['assignee_user_id'] ?? null, $data['assignee_team_id'] ?? null);
 
+        $onlyLocations = null;
+        if (isset($data['location_ids'])) {
+            if (! is_array($data['location_ids']) || $data['location_ids'] === []) {
+                throw CountRefusal::invalid('Choose at least one location to count.', 'location_ids');
+            }
+            $onlyLocations = array_values(array_unique(array_map('intval', $data['location_ids'])));
+        }
+
         $defaults = Settings::for($organizationId)->all();
 
         try {
-            return DB::transaction(function () use ($actor, $organizationId, $kind, $data, $defaults) {
+            return DB::transaction(function () use ($actor, $organizationId, $kind, $data, $defaults, $onlyLocations) {
                 [$audit, $locationId] = match ($kind) {
                     CycleCount::KIND_LOCATION => $this->auditForLocation($actor, $organizationId, $data),
                     CycleCount::KIND_SKU => $this->auditForProducts($actor, $organizationId, $data),
@@ -90,7 +103,7 @@ final class CountPlanner
                     'created_by' => $actor->id,
                 ]);
 
-                $this->createLines($count, $audit);
+                $this->createLines($count, $audit, $onlyLocations);
 
                 if ($count->lines()->count() === 0) {
                     throw CountRefusal::invalid('There is nothing to count there.', 'empty');
@@ -207,8 +220,11 @@ final class CountPlanner
     /**
      * One line per product and bin, from the started audit's items, with
      * the bin quantities read in the same transaction as core's snapshot.
+     * With $onlyLocations, only lines of those bins (0: no location).
+     *
+     * @param  array<int, int>|null  $onlyLocations
      */
-    private function createLines(CycleCount $count, StockAudit $audit): void
+    private function createLines(CycleCount $count, StockAudit $audit, ?array $onlyLocations = null): void
     {
         $items = $audit->items()->with(['product' => fn ($q) => $q->withoutGlobalScopes()])->get();
         $productIds = $items->pluck('product_id')->all();
@@ -251,6 +267,10 @@ final class CountPlanner
             foreach ($productBins as $bin) {
                 $rows[] = [$product, (int) $bin->location_id, true, (int) $bin->quantity];
             }
+        }
+
+        if ($onlyLocations !== null) {
+            $rows = array_values(array_filter($rows, fn (array $row) => in_array((int) ($row[1] ?? 0), $onlyLocations, true)));
         }
 
         usort($rows, fn (array $a, array $b) => [(string) ($locationCodes[$a[1]] ?? ''), $a[0]->sku] <=> [(string) ($locationCodes[$b[1]] ?? ''), $b[0]->sku]);

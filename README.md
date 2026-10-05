@@ -18,6 +18,7 @@ Review discrepancies, approve the count and make inventory adjustments. Keep cou
 - [How a count works](#how-a-count-works)
 - [Permissions](#permissions)
 - [How it changes inventory](#how-it-changes-inventory)
+- [For other plugins](#for-other-plugins)
 - [Compatibility](#compatibility)
 - [Develop and test](#develop-and-test)
 - [FAQ](#faq)
@@ -126,6 +127,29 @@ On approval, in one database transaction with every product of the count locked:
 3. Each counted bin is brought to its counted quantity through core's `ProductLocationStockService::applyDelta()`, measured against the bins as they were just before completion. Core versions differ in what completion does to bins (since Inventoros#254 a location audit books into the audited bin and an organization-wide one drains shortfalls in fulfilment order), so the plugin corrects only what core did not already do: the result is the same per-bin quantities on every core, and no difference is booked twice. Stock found in the wrong bin moves the bins without changing the total.
 
 If stock left a counted bin after it was counted (so its difference would take the bin below zero), approval is refused and nothing at all is booked; recount that bin. A second approval (a double click, two approvers at once) finds the count already completed and books nothing. Cancelling a count closes its core audit without booking anything.
+
+## For other plugins
+
+Basic Cycle Counts answers two filters (contract version 1), so a plugin that plans counts can run them through its assignment, blind counting, recounts, review and approval without depending on it. Feature-detect with `has_filter()`; both answer `null` when there is nothing to say.
+
+```php
+// Run a draft core stock audit as a count, restricted to some bins (0 = no location).
+apply_filters('cycle_counts_create_count', null, [
+    'organization_id' => 12, 'actor_id' => 34, 'stock_audit_id' => 56,
+    'location_ids' => [7, 8], 'blind' => true, 'tolerance_percent' => 2,
+    'tolerance_value' => null, 'require_second_counter' => true, 'max_recounts' => 1,
+    'assignee_user_id' => 90, 'due_on' => '2026-10-06', 'name' => 'Aisle A',
+]);
+// ['contract' => 1, 'count_id' => .., 'stock_audit_id' => 56, 'lines' => 14, 'url' => ..]
+// or ['contract' => 1, 'error' => 'forbidden', 'message' => ..]
+
+// The counted lines of a completed count, per bin.
+apply_filters('cycle_counts_count_results', null, $organizationId, $stockAuditId);
+// ['contract' => 1, 'count_id' => .., 'status' => 'completed', 'lines' => [[product_id, location_id,
+//   binned, expected, counted, counter_user_id, counted_at, round, reason_id], ..]]
+```
+
+The acting user must belong to the organization and may manage cycle counts; the audit must be a draft of that organization that is not a count yet. Advanced Cycle Counts uses both.
 
 ## Compatibility
 

@@ -11,6 +11,7 @@ use Inventoros\Plugins\CycleCounts\Http\Controllers\PagesController;
 use Inventoros\Plugins\CycleCounts\Http\Controllers\SettingsController;
 use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
+use Inventoros\Plugins\CycleCounts\Support\PluginContract;
 
 /**
  * Everything the plugin registers with Inventoros, in one place.
@@ -23,6 +24,10 @@ use Inventoros\Plugins\CycleCounts\Support\Permissions;
  *   cycle_counts_recount_requested ($line, $count)
  *   cycle_counts_count_submitted   ($count, $reviewer)
  *   cycle_counts_count_completed   ($count, $approver)
+ *
+ * Filters this plugin answers (contract version 1, see PluginContract):
+ *   cycle_counts_create_count  (null, $request)                    run a draft core audit as a count
+ *   cycle_counts_count_results (null, $organizationId, $auditId)    per-bin lines of a completed count
  */
 final class CycleCountsPlugin
 {
@@ -68,6 +73,11 @@ final class CycleCountsPlugin
     private function registerHooks(): void
     {
         add_filter('stock_audit_completing', [CompletionGuard::class, 'filter']);
+
+        // The contract other plugins use to hand counts over and read their
+        // per-bin results (see PluginContract and the README).
+        add_filter('cycle_counts_create_count', [PluginContract::class, 'createCount']);
+        add_filter('cycle_counts_count_results', [PluginContract::class, 'results']);
     }
 
     /**
