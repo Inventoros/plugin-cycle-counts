@@ -89,7 +89,7 @@ const openRecount = (line) => line.recounts.find((r) => r.status === 'open');
                 <span>{{ t('common.assignedTo') }}: <strong>{{ count.assignee?.name ?? count.team?.name ?? t('common.anyone') }}</strong></span>
                 <span v-if="count.due_on" :class="{ 'cycle-counts-overdue': count.overdue }">{{ t('common.dueOn') }}: {{ date(count.due_on) }}</span>
                 <span>{{ count.blind ? t('common.blind') : t('common.notBlind') }}</span>
-                <span>{{ t('review.tolerance', { percent: count.tolerance_percent }) }}<template v-if="count.tolerance_value !== null"> {{ t('review.toleranceValue', { value: money(count.tolerance_value) }) }}</template></span>
+                <span>{{ t('review.tolerance', { percent: count.tolerance_percent }) }}<template v-if="count.tolerance_value !== null">{{ ' ' + t('review.toleranceValue', { value: money(count.tolerance_value) }) }}</template></span>
                 <span v-if="count.require_second_counter">{{ t('review.secondCounter') }}</span>
             </div>
 
@@ -131,7 +131,7 @@ const openRecount = (line) => line.recounts.find((r) => r.status === 'open');
                     <tbody>
                         <tr v-for="line in lines" :key="line.id">
                             <td class="cycle-counts-code">{{ line.location?.code ?? t('common.unbinned') }}</td>
-                            <td>
+                            <td class="cycle-counts-product">
                                 <span class="cycle-counts-code">{{ line.product.sku }}</span>
                                 <div class="cycle-counts-faint">{{ line.product.name }}</div>
                             </td>

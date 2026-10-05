@@ -115,6 +115,10 @@
 .cycle-counts-code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.8125rem;
+    white-space: nowrap;
+}
+.cycle-counts-product {
+    min-width: 11rem;
 }
 .cycle-counts-over {
     color: hsl(var(--status-success));
@@ -333,6 +337,19 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .cycle-counts-hide-sm {
+        display: none;
+    }
+    .cycle-counts-input--qty {
+        width: 5rem;
+    }
+    .cycle-counts-table th,
+    .cycle-counts-table td {
+        padding: 0.5rem;
+    }
 }
 
 /* Count sheet */

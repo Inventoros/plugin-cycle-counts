@@ -170,19 +170,21 @@ onMounted(() => {
                 <table class="cycle-counts-table">
                     <thead>
                         <tr>
-                            <th>{{ t('common.bin') }}</th>
-                            <th>{{ t('common.sku') }}</th>
                             <th>{{ t('common.product') }}</th>
                             <th v-if="!count.blind" class="cycle-counts-num">{{ t('common.expected') }}</th>
                             <th class="cycle-counts-num">{{ t('count.quantity') }}</th>
-                            <th>{{ t('common.status') }}</th>
+                            <th class="cycle-counts-hide-sm">{{ t('common.status') }}</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr v-for="row in visible" :key="row.id" :class="{ 'cycle-counts-row-active': row.id === selectedId }" @click="select(row)">
-                            <td class="cycle-counts-code">{{ row.location?.code ?? t('common.unbinned') }}</td>
-                            <td class="cycle-counts-code">{{ row.product.sku }}</td>
-                            <td>{{ row.product.name }}</td>
+                            <td>
+                                <div class="cycle-counts-faint">
+                                    <span class="cycle-counts-code">{{ row.location?.code ?? t('common.unbinned') }}</span>
+                                    <span class="cycle-counts-code"> / {{ row.product.sku }}</span>
+                                </div>
+                                <div>{{ row.product.name }}</div>
+                            </td>
                             <td v-if="!count.blind" class="cycle-counts-num">{{ row.expected }}</td>
                             <td class="cycle-counts-num">
                                 <div v-if="row.can_count" class="cycle-counts-inline-form" style="justify-content: flex-end">
@@ -200,8 +202,9 @@ onMounted(() => {
                                     <Button size="sm" :disabled="Boolean(saving[row.id])" @click.stop="save(row)">{{ t('count.save') }}</Button>
                                 </div>
                                 <span v-else-if="row.my_count !== null && row.my_count !== undefined">{{ row.my_count }}</span>
+                                <span v-else class="cycle-counts-faint">{{ t(`count.states.${row.state}`) }}</span>
                             </td>
-                            <td><Badge :variant="stateVariant(row.state)" size="sm">{{ t(`count.states.${row.state}`) }}</Badge></td>
+                            <td class="cycle-counts-hide-sm"><Badge :variant="stateVariant(row.state)" size="sm">{{ t(`count.states.${row.state}`) }}</Badge></td>
                         </tr>
                     </tbody>
                 </table>
