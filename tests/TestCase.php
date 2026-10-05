@@ -10,7 +10,6 @@ use App\Models\System\SystemSetting;
 use App\Models\User;
 use App\Services\PluginService;
 use App\Support\PluginPageRoutes;
-use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use Inventoros\Plugins\CycleCounts\CycleCountsPlugin;
@@ -78,11 +77,6 @@ abstract class TestCase extends InventorosTestCase
         PluginPageRoutes::register();
         Route::getRoutes()->refreshNameLookups();
         Route::getRoutes()->refreshActionLookups();
-
-        $kernel = $this->app->make(Kernel::class);
-        foreach (CycleCountsPlugin::commands() as $command) {
-            $kernel->registerCommand($this->app->make($command));
-        }
     }
 
     protected function makeOrganization(string $name): Organization
