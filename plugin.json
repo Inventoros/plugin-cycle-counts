@@ -17,10 +17,10 @@
     "inventoros": {
         "official": true,
         "tier": "free",
-        "namespace": "Inventoros\Plugins\CycleCounts",
+        "namespace": "Inventoros\\Plugins\\CycleCounts",
         "table_prefix": "plg_cycle_counts_",
         "permission_prefix": "cycle-counts.",
-        "route_prefix": "cycle-counts",
+        "route_prefix": "cycle-counting",
         "depends": [],
         "integrates_with": ["barcode"],
         "kit_version": null

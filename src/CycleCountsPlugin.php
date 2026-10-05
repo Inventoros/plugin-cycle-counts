@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace Inventoros\Plugins\CycleCounts;
 
-use Illuminate\Console\Application as Artisan;
-use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
-use Inventoros\Plugins\CycleCounts\Console\PruneActivityCommand;
+use Inventoros\Plugins\CycleCounts\Http\Controllers\Api\CountsApiController;
+use Inventoros\Plugins\CycleCounts\Http\Controllers\CountsController;
+use Inventoros\Plugins\CycleCounts\Http\Controllers\PagesController;
 use Inventoros\Plugins\CycleCounts\Http\Controllers\SettingsController;
-use Inventoros\Plugins\CycleCounts\Jobs\RecordActivity;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
-use Inventoros\Plugins\CycleCounts\Support\Settings;
 
 /**
  * Everything the plugin registers with Inventoros, in one place.
@@ -19,10 +17,22 @@ use Inventoros\Plugins\CycleCounts\Support\Settings;
  * Called once per application by the closure Plugin.php returns. Nothing here
  * may query the database at registration time: this runs on every request,
  * and before the installer has created any tables.
+ *
+ * Hooks this plugin fires (for other plugins, e.g. notifications):
+ *   cycle_counts_recount_requested ($line, $count)
+ *   cycle_counts_count_submitted   ($count, $reviewer)
+ *   cycle_counts_count_completed   ($count, $approver)
  */
 final class CycleCountsPlugin
 {
     public const SLUG = 'cycle-counts';
+
+    /**
+     * URI and route-name prefix of the web pages and actions. Core already
+     * owns /cycle-counts and the cycle-counts.* route names (its scheduled
+     * cycle count pages), so the plugin's web routes use cycle-counting.
+     */
+    public const ROUTE = 'cycle-counting';
 
     /**
      * @param  array<string, mixed>  $manifest
@@ -38,26 +48,20 @@ final class CycleCountsPlugin
         $this->registerTranslations();
         $this->registerPermissions();
         $this->registerRoutes();
+        $this->registerApiRoutes();
         $this->registerPages();
         $this->registerNavigation();
-        $this->registerHooks();
-        $this->registerCommands();
-        $this->registerSchedule();
     }
 
     /**
-     * Server-side strings (flash messages, page titles) live in
-     * lang/{locale}/messages.php and are read as __('cycle-counts::messages.key').
+     * Server strings live in lang/{locale}/messages.php:
+     * __('cycle-counts::messages.key').
      */
     private function registerTranslations(): void
     {
         app('translator')->addNamespace(self::SLUG, $this->path.'/lang');
     }
 
-    /**
-     * Plugin permissions, when the running Inventoros can register them.
-     * Older cores fall back to an existing core permission (see Permissions).
-     */
     private function registerPermissions(): void
     {
         if (! Permissions::canRegister()) {
@@ -70,97 +74,88 @@ final class CycleCountsPlugin
     }
 
     /**
-     * Write routes. Reads are plugin pages (register_page); writes are plain
-     * Laravel routes in the `web` group, so they get the session, CSRF,
-     * two-factor and locale middleware like every core form. They live under
-     * /cycle-counts/actions so they never share a URI with a plugin page (a page
-     * whose URI is already routed, for any method, is skipped by core).
+     * Write routes, in the `web` group (session, CSRF, two-factor, locale),
+     * under /cycle-counting/actions so they never share a URI with a page.
+     * Each action checks its own permission in the services.
      */
     private function registerRoutes(): void
     {
-        Route::middleware(['web', 'auth'])
-            ->prefix(self::SLUG.'/actions')
-            ->name(self::SLUG.'.')
+        Route::middleware(['web', 'auth', 'throttle:600,1'])
+            ->prefix(self::ROUTE.'/actions')
+            ->name(self::ROUTE.'.actions.')
             ->group(function (): void {
-                Route::put('settings', [SettingsController::class, 'update'])->name('settings.update');
+                Route::post('counts', [CountsController::class, 'store'])->name('counts.store');
+                Route::get('products', [CountsController::class, 'products'])->name('products');
+                Route::post('counts/{count}/lines/{line}/entries', [CountsController::class, 'entry'])->whereNumber(['count', 'line'])->name('entries');
+                Route::post('counts/{count}/lines/{line}/recount', [CountsController::class, 'recount'])->whereNumber(['count', 'line'])->name('recount');
+                Route::post('counts/{count}/lines/{line}/recount/assign', [CountsController::class, 'assignRecount'])->whereNumber(['count', 'line'])->name('recount.assign');
+                Route::post('counts/{count}/lines/{line}/reason', [CountsController::class, 'reason'])->whereNumber(['count', 'line'])->name('reason');
+                Route::post('counts/{count}/submit', [CountsController::class, 'submit'])->whereNumber('count')->name('submit');
+                Route::post('counts/{count}/approve', [CountsController::class, 'approve'])->whereNumber('count')->name('approve');
+                Route::post('counts/{count}/reject', [CountsController::class, 'reject'])->whereNumber('count')->name('reject');
+                Route::post('counts/{count}/assign', [CountsController::class, 'assign'])->whereNumber('count')->name('assign');
+                Route::post('counts/{count}/cancel', [CountsController::class, 'cancel'])->whereNumber('count')->name('cancel');
+
+                Route::post('settings', [SettingsController::class, 'update'])->name('settings');
+                Route::post('reasons', [SettingsController::class, 'storeReason'])->name('reasons.store');
+                Route::post('reasons/{reason}', [SettingsController::class, 'updateReason'])->whereNumber('reason')->name('reasons.update');
+                Route::post('teams', [SettingsController::class, 'storeTeam'])->name('teams.store');
+                Route::post('teams/{team}', [SettingsController::class, 'updateTeam'])->whereNumber('team')->name('teams.update');
+                Route::post('teams/{team}/delete', [SettingsController::class, 'destroyTeam'])->whereNumber('team')->name('teams.destroy');
+            });
+    }
+
+    /**
+     * Counting over the REST API, for handhelds: Sanctum tokens, checked by
+     * core's api.permission middleware (role AND token ability).
+     */
+    private function registerApiRoutes(): void
+    {
+        $ability = Permissions::canRegister() ? Permissions::COUNT.'|'.Permissions::MANAGE : Permissions::FALLBACK;
+
+        Route::middleware(['api', 'throttle:api', 'auth:sanctum', 'api.permission:'.$ability])
+            ->prefix('api/v1/plugins/'.self::SLUG)
+            ->name('api.plugins.'.self::SLUG.'.')
+            ->group(function (): void {
+                Route::get('counts', [CountsApiController::class, 'index'])->name('counts.index');
+                Route::get('counts/{count}', [CountsApiController::class, 'show'])->whereNumber('count')->name('counts.show');
+                Route::post('counts/{count}/lines/{line}/entries', [CountsApiController::class, 'entry'])->whereNumber(['count', 'line'])->name('entries');
             });
     }
 
     private function registerPages(): void
     {
-        register_page(self::SLUG.'.settings', 'Plugin::'.self::SLUG.'/Settings', [
-            'uri' => self::SLUG.'/settings',
-            'title' => 'Basic Cycle Counts',
-            'permission' => Permissions::manage(),
-            'props' => fn ($request, $user) => SettingsController::pageProps($user),
-        ]);
+        $everyone = Permissions::any(Permissions::all());
+        $reviewers = Permissions::any([Permissions::REVIEW, Permissions::APPROVE, Permissions::MANAGE]);
+        $counters = Permissions::any([Permissions::COUNT, Permissions::MANAGE]);
+
+        $pages = [
+            'queue' => ['Queue', '', 'Cycle counts', $everyone, fn ($request, $user) => PagesController::queue($user)],
+            'create' => ['Create', '/new', 'New cycle count', Permissions::any([Permissions::MANAGE]), fn ($request, $user) => PagesController::create($user)],
+            'history' => ['History', '/history', 'Count history', $reviewers, fn ($request, $user) => PagesController::history($request, $user)],
+            'settings' => ['Settings', '/settings', 'Cycle count settings', Permissions::any([Permissions::MANAGE]), fn ($request, $user) => PagesController::settings($user)],
+            'show' => ['Review', '/counts/{count}', 'Cycle count', $reviewers, fn ($request, $user) => PagesController::show($request, $user)],
+            'count' => ['Count', '/counts/{count}/count', 'Count stock', $counters, fn ($request, $user) => PagesController::counting($request, $user)],
+            'sheet' => ['Sheet', '/counts/{count}/sheet', 'Count sheet', $everyone, fn ($request, $user) => PagesController::sheet($request, $user)],
+        ];
+
+        foreach ($pages as $name => [$component, $uri, $title, $permission, $props]) {
+            register_page(self::ROUTE.'.'.$name, 'Plugin::'.self::SLUG.'/'.$component, [
+                'uri' => self::ROUTE.$uri,
+                'title' => $title,
+                'permission' => $permission,
+                'props' => $props,
+            ]);
+        }
     }
 
     private function registerNavigation(): void
     {
         register_menu_item([
-            'label' => 'Basic Cycle Counts',
-            'route' => self::SLUG.'.settings',
-            'permission' => Permissions::manage(),
-            'position' => 900,
+            'label' => 'Cycle counts',
+            'route' => self::ROUTE.'.queue',
+            'permission' => Permissions::any(Permissions::all()),
+            'position' => 265,
         ]);
-    }
-
-    /**
-     * React to core events. The work itself is queued: a hook runs inside the
-     * request (or job) that fired it and must stay cheap.
-     */
-    private function registerHooks(): void
-    {
-        add_action('low_stock_alert', static function ($product): void {
-            $organizationId = (int) $product->organization_id;
-
-            if (! Settings::for($organizationId)->get('log_low_stock')) {
-                return;
-            }
-
-            RecordActivity::dispatch($organizationId, 'low_stock', (string) $product->sku);
-        });
-    }
-
-    private function registerCommands(): void
-    {
-        if (! app()->runningInConsole()) {
-            return;
-        }
-
-        Artisan::starting(static function (Artisan $artisan): void {
-            $artisan->resolveCommands(self::commands());
-        });
-    }
-
-    /**
-     * @return array<int, class-string>
-     */
-    public static function commands(): array
-    {
-        return [PruneActivityCommand::class];
-    }
-
-    /**
-     * Scheduled work runs from the core scheduler (cron on cPanel, the
-     * scheduler container in Docker). The Schedule is only built in console
-     * processes, so this costs nothing on web requests.
-     */
-    private function registerSchedule(): void
-    {
-        $define = static function (Schedule $schedule): void {
-            $schedule->command('cycle-counts:prune-activity')
-                ->dailyAt('04:10')
-                ->withoutOverlapping();
-        };
-
-        if (app()->resolved(Schedule::class)) {
-            $define(app(Schedule::class));
-
-            return;
-        }
-
-        app()->afterResolving(Schedule::class, $define);
     }
 }
