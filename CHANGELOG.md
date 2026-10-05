@@ -4,6 +4,13 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-10-05
+
+### Added
+
+- A contract for other plugins (version 1): the `cycle_counts_create_count` filter runs a draft core stock audit as a count with the requested policy (blind, tolerances, recount rules), assignee and due date, optionally restricted to some bins; `cycle_counts_count_results` returns the per-bin lines of a completed count. Advanced Cycle Counts uses it to hand its generated counts to this plugin.
+- Counts created from an existing audit (and SKU counts) can be limited to chosen bins (`location_ids`).
+
 ## [1.0.2] - 2026-10-05
 
 ### Fixed
