@@ -4,6 +4,17 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-10-05
+
+### Fixed
+
+- Approving a count no longer books bin differences twice on Inventoros with core's bin-aware stock audit completion (#254). The plugin now settles each counted bin against the bins as they were just before completion, so every core version ends with the same per-bin quantities and bins that add up to the totals.
+
+### Changed
+
+- Pages and actions moved to core's plugin namespace: `/p/cycle-counts/...` with route names `plg.cycle-counts.*`; API route names are `plg.cycle-counts.api.*` (the API URIs are unchanged). Core now refuses plugins whose routes collide with its own `/cycle-counts` pages.
+- While a count is open, completing its stock audit from the core stock audit page or the REST API is refused (core's `stock_audit_completing` filter), with a message pointing to Cycle counts.
+
 ## [1.0.0] - 2026-10-05
 
 ### Added

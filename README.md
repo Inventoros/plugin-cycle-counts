@@ -117,13 +117,13 @@ On a core without `register_permission()` every step falls back to `manage_stock
 
 ## How it changes inventory
 
-Nothing changes stock until a count is approved. Counted quantities stay in the plugin until then, so completing the audit from the core stock audit page cannot book them early (the plugin notices and closes its count without booking anything).
+Nothing changes stock until a count is approved. Counted quantities stay in the plugin until then, and while a count is open the plugin refuses completing its audit from the core stock audit page or the REST API (core's `stock_audit_completing` filter) with a message pointing to Cycle counts. On cores without that filter an audit completed there books nothing (no counts were written to it) and the plugin closes its count.
 
 On approval, in one database transaction with every product of the count locked:
 
 1. The bin lines are rolled up into the core audit items through `StockAuditService::recordCount()`: per product, the audit's system quantity plus the bin differences (bins not on the count are taken as recorded).
 2. The core audit is completed through `StockAuditService::complete()`. Core books one `recount` stock adjustment per product that differs, referencing the audit, through `StockAdjustment::adjust()`, so the ledger, webhooks and the audit page are exactly as for a core audit.
-3. Each counted bin is moved by its own difference through core's `ProductLocationStockService::applyDelta()`, so the per-bin breakdown matches the new totals. Stock found in the wrong bin moves the bins without changing the total.
+3. Each counted bin is brought to its counted quantity through core's `ProductLocationStockService::applyDelta()`, measured against the bins as they were just before completion. Core versions differ in what completion does to bins (since Inventoros#254 a location audit books into the audited bin and an organization-wide one drains shortfalls in fulfilment order), so the plugin corrects only what core did not already do: the result is the same per-bin quantities on every core, and no difference is booked twice. Stock found in the wrong bin moves the bins without changing the total.
 
 If stock left a counted bin after it was counted (so its difference would take the bin below zero), approval is refused and nothing at all is booked; recount that bin. A second approval (a double click, two approvers at once) finds the count already completed and books nothing. Cancelling a count closes its core audit without booking anything.
 
@@ -132,11 +132,11 @@ If stock left a counted bin after it was counted (so its difference would take t
 - Inventoros 2.0.0 or newer with the plugin SDK of `main` (plugin permissions, shared components and plugin translations).
 - PHP 8.4 or newer. Tested on SQLite, PostgreSQL and MySQL.
 - Works with the Barcode Scanning plugin installed or not; the counting screen has its own scan field.
-- Routes: the pages and actions live under `/cycle-counting/...` (route names `cycle-counting.*`) because core already owns `/cycle-counts` and the `cycle-counts.*` route names for its cycle count schedules. The API is at `/api/v1/plugins/cycle-counts`, permissions and tables use the slug as usual.
+- Routes follow core's plugin namespace: pages and actions under `/p/cycle-counts/...` with route names `plg.cycle-counts.*`, the API under `/api/v1/plugins/cycle-counts` with names `plg.cycle-counts.api.*` (core itself owns `/cycle-counts` for its count schedules).
 - SDK gaps, documented rather than worked around in core:
-  - Core stock audit items are per product and core completion books product totals only (no bin), so bin corrections are applied by the plugin through `ProductLocationStockService` in the same transaction.
+  - Core stock audit items are per product, so a count across several bins of one product cannot tell core which bin each difference belongs to; the plugin settles the bins through `ProductLocationStockService` in the same transaction.
   - There is no page slot on the core stock audit pages, so the plugin links to the audit instead of adding its review there.
-  - Core has no hook or block before a stock audit is completed, so completing a plugin count's audit on the core page cannot be prevented; it books nothing (no counts were written to it) and the plugin marks its count as closed.
+  - Completing an open count's audit from the core page is refused through `stock_audit_completing` (Inventoros#254). Older cores have no such filter: there it books nothing and the plugin closes its count.
   - Variants: core audits count products, not variants, so variant stock is not counted separately.
 
 ## Develop and test
