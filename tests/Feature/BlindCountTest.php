@@ -37,7 +37,7 @@ final class BlindCountTest extends TestCase
         $count = $this->skuCount([$this->bolt, $this->nut], ['blind' => true]);
 
         $this->app['auth']->forgetGuards();
-        $response = $this->actingAs($this->counter)->get("/cycle-counting/counts/{$count->id}/count")->assertOk();
+        $response = $this->actingAs($this->counter)->get("/p/cycle-counts/counts/{$count->id}/count")->assertOk();
 
         $page = $response->viewData('page');
         $this->assertSame('Plugin::cycle-counts/Count', $page['component']);
@@ -53,11 +53,11 @@ final class BlindCountTest extends TestCase
         $count = $this->skuCount([$this->bolt, $this->nut], ['blind' => true]);
 
         $this->app['auth']->forgetGuards();
-        $sheet = $this->actingAs($this->counter)->get("/cycle-counting/counts/{$count->id}/sheet")->assertOk();
+        $sheet = $this->actingAs($this->counter)->get("/p/cycle-counts/counts/{$count->id}/sheet")->assertOk();
         $this->assertNoSecrets(json_encode($sheet->viewData('page')['props']), 'sheet props');
 
         $this->app['auth']->forgetGuards();
-        $queue = $this->actingAs($this->counter)->get('/cycle-counting')->assertOk();
+        $queue = $this->actingAs($this->counter)->get('/p/cycle-counts')->assertOk();
         $this->assertNoSecrets(json_encode($queue->viewData('page')['props']), 'queue props');
     }
 
@@ -99,7 +99,7 @@ final class BlindCountTest extends TestCase
         $count = $this->skuCount([$this->nut], ['blind' => false]);
 
         $this->app['auth']->forgetGuards();
-        $props = $this->actingAs($this->counter)->get("/cycle-counting/counts/{$count->id}/count")->assertOk()->viewData('page')['props'];
+        $props = $this->actingAs($this->counter)->get("/p/cycle-counts/counts/{$count->id}/count")->assertOk()->viewData('page')['props'];
 
         $this->assertSame(64093, $props['lines'][0]['expected']);
     }
@@ -109,12 +109,12 @@ final class BlindCountTest extends TestCase
         $count = $this->skuCount([$this->bolt], ['blind' => true]);
 
         $this->app['auth']->forgetGuards();
-        $this->actingAs($this->counter)->get("/cycle-counting/counts/{$count->id}")->assertForbidden();
+        $this->actingAs($this->counter)->get("/p/cycle-counts/counts/{$count->id}")->assertForbidden();
         $this->app['auth']->forgetGuards();
-        $this->actingAs($this->counter)->get('/cycle-counting/history')->assertForbidden();
+        $this->actingAs($this->counter)->get('/p/cycle-counts/history')->assertForbidden();
 
         $this->app['auth']->forgetGuards();
-        $review = $this->actingAs($this->reviewer)->get("/cycle-counting/counts/{$count->id}")->assertOk();
+        $review = $this->actingAs($this->reviewer)->get("/p/cycle-counts/counts/{$count->id}")->assertOk();
         $this->assertStringContainsString('51137', json_encode($review->viewData('page')['props']), 'reviewers do see expected quantities');
     }
 }

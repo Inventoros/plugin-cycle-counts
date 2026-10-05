@@ -144,10 +144,10 @@ final class RecountTest extends TestCase
         $this->enter($this->counter, $count, $line, 64093)->assertOk();
         $this->assertSame(CycleCount::REVIEW, $count->fresh()->status);
 
-        $this->act($this->counter, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/recount")->assertForbidden();
-        $this->act($this->reviewer, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/recount", ['assigned_to' => $this->counter->id])
+        $this->act($this->counter, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/recount")->assertForbidden();
+        $this->act($this->reviewer, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/recount", ['assigned_to' => $this->counter->id])
             ->assertStatus(422); // counted it already: a second counter is required
-        $this->act($this->reviewer, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/recount", ['assigned_to' => $this->counter2->id])->assertOk();
+        $this->act($this->reviewer, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/recount", ['assigned_to' => $this->counter2->id])->assertOk();
 
         $this->assertSame(CycleCount::COUNTING, $count->fresh()->status);
         $recount = Recount::sole();
@@ -170,7 +170,7 @@ final class RecountTest extends TestCase
         // on the count either, until the recount is given to them.
         $this->enter($this->counter2, $count, $line, 64093)->assertForbidden();
 
-        $this->act($this->manager, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/recount/assign", ['assigned_to' => $this->counter2->id])->assertOk();
+        $this->act($this->manager, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/recount/assign", ['assigned_to' => $this->counter2->id])->assertOk();
         $this->enter($this->counter2, $count, $line, 64093)->assertOk();
     }
 
@@ -181,11 +181,11 @@ final class RecountTest extends TestCase
         $this->enter($this->counter, $count, $line, 1)->assertOk();
 
         $this->app['auth']->forgetGuards();
-        $mine = $this->actingAs($this->counter)->get('/cycle-counting')->viewData('page')['props']['myCounts'];
+        $mine = $this->actingAs($this->counter)->get('/p/cycle-counts')->viewData('page')['props']['myCounts'];
         $this->assertSame([], $mine, 'the first counter has nothing left to do');
 
         $this->app['auth']->forgetGuards();
-        $theirs = $this->actingAs($this->counter2)->get('/cycle-counting')->viewData('page')['props']['myCounts'];
+        $theirs = $this->actingAs($this->counter2)->get('/p/cycle-counts')->viewData('page')['props']['myCounts'];
         $this->assertSame(1, $theirs[0]['recounts']);
     }
 }

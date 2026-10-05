@@ -25,9 +25,9 @@ final class AccessTest extends TestCase
     {
         $count = $this->locationCount();
 
-        $this->get('/cycle-counting')->assertRedirect('/login');
-        $this->get("/cycle-counting/counts/{$count->id}/count")->assertRedirect('/login');
-        $this->postJson("/cycle-counting/actions/counts/{$count->id}/submit")->assertUnauthorized();
+        $this->get('/p/cycle-counts')->assertRedirect('/login');
+        $this->get("/p/cycle-counts/counts/{$count->id}/count")->assertRedirect('/login');
+        $this->postJson("/p/cycle-counts/actions/counts/{$count->id}/submit")->assertUnauthorized();
         $this->getJson('/api/v1/plugins/cycle-counts/counts')->assertUnauthorized();
     }
 
@@ -37,9 +37,9 @@ final class AccessTest extends TestCase
         $nobody = $this->worker([]);
 
         $this->app['auth']->forgetGuards();
-        $this->actingAs($nobody)->get('/cycle-counting')->assertForbidden();
+        $this->actingAs($nobody)->get('/p/cycle-counts')->assertForbidden();
         $this->app['auth']->forgetGuards();
-        $this->actingAs($nobody)->get("/cycle-counting/counts/{$count->id}/count")->assertForbidden();
+        $this->actingAs($nobody)->get("/p/cycle-counts/counts/{$count->id}/count")->assertForbidden();
         $this->enter($nobody, $count, $this->line($count, $this->nut), 1)->assertForbidden();
 
         Sanctum::actingAs($nobody, ['*']);
@@ -83,7 +83,7 @@ final class AccessTest extends TestCase
         $this->enter($this->counter2, $count, $this->line($count, $this->nut), 64093)->assertOk();
 
         $this->app['auth']->forgetGuards();
-        $queue = $this->actingAs($this->counter2)->get('/cycle-counting')->viewData('page')['props']['myCounts'];
+        $queue = $this->actingAs($this->counter2)->get('/p/cycle-counts')->viewData('page')['props']['myCounts'];
         $this->assertSame($count->id, $queue[0]['id']);
         $this->assertSame(1, $queue[0]['to_count']);
     }
@@ -95,9 +95,9 @@ final class AccessTest extends TestCase
         $elsewhere = $this->restrictTo($this->worker(['cycle-counts.count', 'cycle-counts.review']), $this->annex);
 
         $this->app['auth']->forgetGuards();
-        $this->actingAs($elsewhere)->get("/cycle-counting/counts/{$count->id}/count")->assertForbidden();
+        $this->actingAs($elsewhere)->get("/p/cycle-counts/counts/{$count->id}/count")->assertForbidden();
         $this->app['auth']->forgetGuards();
-        $this->actingAs($elsewhere)->get("/cycle-counting/counts/{$count->id}")->assertForbidden();
+        $this->actingAs($elsewhere)->get("/p/cycle-counts/counts/{$count->id}")->assertForbidden();
         $this->enter($elsewhere, $count, $this->line($count, $this->nut), 1)->assertForbidden();
 
         $here = $this->restrictTo($this->worker(['cycle-counts.count']), $this->main);
@@ -119,15 +119,15 @@ final class AccessTest extends TestCase
 
         foreach ([$outsider, $theirAdmin] as $user) {
             $this->app['auth']->forgetGuards();
-            $this->actingAs($user)->get("/cycle-counting/counts/{$count->id}")->assertNotFound();
+            $this->actingAs($user)->get("/p/cycle-counts/counts/{$count->id}")->assertNotFound();
             $this->app['auth']->forgetGuards();
-            $this->actingAs($user)->get("/cycle-counting/counts/{$count->id}/count")->assertNotFound();
+            $this->actingAs($user)->get("/p/cycle-counts/counts/{$count->id}/count")->assertNotFound();
             $this->enter($user, $count, $line, 1)->assertNotFound();
-            $this->act($user, "/cycle-counting/actions/counts/{$count->id}/cancel")->assertNotFound();
-            $this->act($user, "/cycle-counting/actions/counts/{$count->id}/approve")->assertNotFound();
+            $this->act($user, "/p/cycle-counts/actions/counts/{$count->id}/cancel")->assertNotFound();
+            $this->act($user, "/p/cycle-counts/actions/counts/{$count->id}/approve")->assertNotFound();
 
             $this->app['auth']->forgetGuards();
-            $queue = $this->actingAs($user)->get('/cycle-counting')->viewData('page')['props'];
+            $queue = $this->actingAs($user)->get('/p/cycle-counts')->viewData('page')['props'];
             $this->assertSame([], $queue['myCounts']);
             $this->assertSame([], $queue['openCounts']);
         }
@@ -189,7 +189,7 @@ final class AccessTest extends TestCase
         $line = $this->line($count, $this->nut);
 
         $this->enter($this->counter, $count, $line, -1)->assertStatus(422);
-        $this->act($this->counter, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/entries", ['client_id' => 'z'])->assertStatus(422);
+        $this->act($this->counter, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/entries", ['client_id' => 'z'])->assertStatus(422);
         $this->assertSame(0, CountEntry::count());
     }
 }

@@ -78,7 +78,7 @@ final class CreateCountTest extends TestCase
         $this->assertSame('in_progress', $draft->fresh()->status);
         $this->assertSame(64093, $this->line($count, $this->nut)->expected_quantity);
 
-        $this->act($this->manager, '/cycle-counting/actions/counts', ['kind' => 'audit', 'stock_audit_id' => $draft->id])
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', ['kind' => 'audit', 'stock_audit_id' => $draft->id])
             ->assertStatus(422);
     }
 
@@ -86,7 +86,7 @@ final class CreateCountTest extends TestCase
     {
         Settings::for($this->organization->id)->put(['tolerance_percent' => 12.5, 'tolerance_value' => 40, 'require_second_counter' => false, 'max_recounts' => 2, 'blind_by_default' => false]);
 
-        $this->act($this->manager, '/cycle-counting/actions/counts', ['kind' => 'location', 'location_id' => $this->binA->id])->assertCreated();
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', ['kind' => 'location', 'location_id' => $this->binA->id])->assertCreated();
 
         $count = CycleCount::latest('id')->firstOrFail();
         $this->assertSame('12.50', $count->tolerance_percent);
@@ -98,7 +98,7 @@ final class CreateCountTest extends TestCase
 
     public function test_assignment_due_date_and_team(): void
     {
-        $this->act($this->manager, '/cycle-counting/actions/counts', [
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', [
             'kind' => 'location', 'location_id' => $this->binA->id,
             'assignee_user_id' => $this->counter->id, 'due_on' => '2026-10-20',
         ])->assertCreated();
@@ -107,28 +107,28 @@ final class CreateCountTest extends TestCase
         $this->assertSame($this->counter->id, $count->assignee_user_id);
         $this->assertSame('2026-10-20', $count->due_on->toDateString());
 
-        $this->act($this->manager, "/cycle-counting/actions/counts/{$count->id}/assign", ['assignee_user_id' => $this->counter2->id])->assertOk();
+        $this->act($this->manager, "/p/cycle-counts/actions/counts/{$count->id}/assign", ['assignee_user_id' => $this->counter2->id])->assertOk();
         $this->assertSame($this->counter2->id, $count->fresh()->assignee_user_id);
 
         $outsider = $this->makeUser($this->makeOrganization('Other'), 'member');
-        $this->act($this->manager, "/cycle-counting/actions/counts/{$count->id}/assign", ['assignee_user_id' => $outsider->id])->assertStatus(422);
+        $this->act($this->manager, "/p/cycle-counts/actions/counts/{$count->id}/assign", ['assignee_user_id' => $outsider->id])->assertStatus(422);
     }
 
     public function test_creating_needs_the_manage_permission_and_core_create_stock_audits(): void
     {
         $payload = ['kind' => 'location', 'location_id' => $this->binA->id];
 
-        $this->act($this->counter, '/cycle-counting/actions/counts', $payload)->assertForbidden();
-        $this->act($this->worker([Permissions::MANAGE]), '/cycle-counting/actions/counts', $payload)->assertForbidden();
-        $this->act($this->manager, '/cycle-counting/actions/counts', $payload)->assertCreated();
+        $this->act($this->counter, '/p/cycle-counts/actions/counts', $payload)->assertForbidden();
+        $this->act($this->worker([Permissions::MANAGE]), '/p/cycle-counts/actions/counts', $payload)->assertForbidden();
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', $payload)->assertCreated();
     }
 
     public function test_a_restricted_manager_counts_only_their_warehouses(): void
     {
         $manager = $this->restrictTo($this->worker([Permissions::MANAGE, 'create_stock_audits']), $this->annex);
 
-        $this->act($manager, '/cycle-counting/actions/counts', ['kind' => 'location', 'location_id' => $this->binA->id])->assertForbidden();
-        $this->act($manager, '/cycle-counting/actions/counts', ['kind' => 'sku', 'product_ids' => [$this->bolt->id]])->assertForbidden();
+        $this->act($manager, '/p/cycle-counts/actions/counts', ['kind' => 'location', 'location_id' => $this->binA->id])->assertForbidden();
+        $this->act($manager, '/p/cycle-counts/actions/counts', ['kind' => 'sku', 'product_ids' => [$this->bolt->id]])->assertForbidden();
         $this->assertSame(0, StockAudit::count(), 'a refused count leaves no core audit behind');
     }
 
@@ -138,8 +138,8 @@ final class CreateCountTest extends TestCase
         $theirBin = $this->location('Z-01', null, $other);
         $theirProduct = $this->product('THEIRS', 'Theirs', [[$theirBin, 3]], organization: $other);
 
-        $this->act($this->manager, '/cycle-counting/actions/counts', ['kind' => 'location', 'location_id' => $theirBin->id])->assertStatus(422);
-        $this->act($this->manager, '/cycle-counting/actions/counts', ['kind' => 'sku', 'product_ids' => [$theirProduct->id]])->assertStatus(422);
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', ['kind' => 'location', 'location_id' => $theirBin->id])->assertStatus(422);
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', ['kind' => 'sku', 'product_ids' => [$theirProduct->id]])->assertStatus(422);
         $this->assertSame(0, CycleCount::count());
     }
 
@@ -147,7 +147,7 @@ final class CreateCountTest extends TestCase
     {
         $empty = $this->location('E-01', $this->main);
 
-        $this->act($this->manager, '/cycle-counting/actions/counts', ['kind' => 'location', 'location_id' => $empty->id])->assertStatus(422);
+        $this->act($this->manager, '/p/cycle-counts/actions/counts', ['kind' => 'location', 'location_id' => $empty->id])->assertStatus(422);
         $this->assertSame(0, StockAudit::count());
     }
 
@@ -156,7 +156,7 @@ final class CreateCountTest extends TestCase
         $count = $this->locationCount();
         $this->enter($this->counter, $count, $this->line($count, $this->bolt), 1)->assertOk();
 
-        $this->act($this->manager, "/cycle-counting/actions/counts/{$count->id}/cancel")->assertOk();
+        $this->act($this->manager, "/p/cycle-counts/actions/counts/{$count->id}/cancel")->assertOk();
 
         $this->assertSame(CycleCount::CANCELLED, $count->fresh()->status);
         $this->assertSame('completed', StockAudit::find($count->stock_audit_id)->status);

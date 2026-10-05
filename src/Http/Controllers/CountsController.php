@@ -53,7 +53,7 @@ final class CountsController extends Controller
                 return response()->json(['count' => app(CountView::class)->summary($count)], 201);
             }
 
-            return redirect()->route('cycle-counting.show', $count->id)->with('success', __('cycle-counts::messages.created'));
+            return redirect()->route('plg.cycle-counts.show', $count->id)->with('success', __('cycle-counts::messages.created'));
         });
     }
 
@@ -196,7 +196,7 @@ final class CountsController extends Controller
         return $this->attempt($request, function () use ($request, $count, $access, $review) {
             $review->cancel($request->user(), $access->find($request->user(), $count));
 
-            return redirect()->route('cycle-counting.queue')->with('success', __('cycle-counts::messages.cancelled'));
+            return redirect()->route('plg.cycle-counts.queue')->with('success', __('cycle-counts::messages.cancelled'));
         });
     }
 }

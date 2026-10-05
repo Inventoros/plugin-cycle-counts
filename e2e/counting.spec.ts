@@ -32,7 +32,7 @@ async function scan(page: Page, code: string) {
 
 test('a bin is counted by scanning, with no expected quantities on screen', async ({ page }) => {
     await signIn(page);
-    await page.goto(`/cycle-counting/counts/${codes.toCount}/count`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/counts/${codes.toCount}/count`, { waitUntil: 'networkidle' });
 
     await expect(page.locator('#cc-scan')).toBeFocused();
     // Blind: no Expected column, and none of the bin quantities (60, 48).
@@ -58,7 +58,7 @@ test('a bin is counted by scanning, with no expected quantities on screen', asyn
 
 test('an unknown code is refused without saving anything', async ({ page }) => {
     await signIn(page);
-    await page.goto(`/cycle-counting/counts/${codes.toCount}/count`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/counts/${codes.toCount}/count`, { waitUntil: 'networkidle' });
 
     await scan(page, 'NOT-A-CODE');
     await expect(page.getByText('NOT-A-CODE is not on this count.')).toBeVisible();

@@ -39,8 +39,8 @@ final class PagesController
         $mine = $access->queueFor($user)->map(fn (array $row) => $view->summary($row['count']) + [
             'to_count' => $row['to_count'],
             'recounts' => $row['recounts'],
-            'count_url' => route('cycle-counting.count', $row['count']->id),
-            'sheet_url' => route('cycle-counting.sheet', $row['count']->id),
+            'count_url' => route('plg.cycle-counts.count', $row['count']->id),
+            'sheet_url' => route('plg.cycle-counts.sheet', $row['count']->id),
         ])->all();
 
         $canReview = Permissions::allows($user, Permissions::REVIEW);
@@ -61,7 +61,7 @@ final class PagesController
                 ->filter(fn (CycleCount $count) => $access->canSeeLocation($user, $count))
                 ->map(fn (CycleCount $count) => $access->syncWithCore($count))
                 ->filter(fn (CycleCount $count) => $count->isOpen())
-                ->map(fn (CycleCount $count) => $view->summary($count) + ['show_url' => route('cycle-counting.show', $count->id)])
+                ->map(fn (CycleCount $count) => $view->summary($count) + ['show_url' => route('plg.cycle-counts.show', $count->id)])
                 ->values()
                 ->all();
         }
@@ -71,9 +71,9 @@ final class PagesController
             'openCounts' => $open,
             'can' => ['review' => $canReview, 'approve' => $canApprove, 'manage' => $canManage],
             'urls' => [
-                'create' => $canManage ? route('cycle-counting.create') : null,
-                'history' => ($canReview || $canApprove || $canManage) ? route('cycle-counting.history') : null,
-                'settings' => $canManage ? route('cycle-counting.settings') : null,
+                'create' => $canManage ? route('plg.cycle-counts.create') : null,
+                'history' => ($canReview || $canApprove || $canManage) ? route('plg.cycle-counts.history') : null,
+                'settings' => $canManage ? route('plg.cycle-counts.settings') : null,
             ],
         ];
     }
@@ -134,9 +134,9 @@ final class PagesController
             'defaults' => Settings::for($organizationId)->all(),
             'restricted' => $warehouses->isRestricted($user),
             'urls' => [
-                'store' => route('cycle-counting.actions.counts.store'),
-                'products' => route('cycle-counting.actions.products'),
-                'back' => route('cycle-counting.queue'),
+                'store' => route('plg.cycle-counts.actions.counts.store'),
+                'products' => route('plg.cycle-counts.actions.products'),
+                'back' => route('plg.cycle-counts.queue'),
             ],
         ];
     }
@@ -186,7 +186,7 @@ final class PagesController
             'approvalBlocker' => $canApprove && $count->status === CycleCount::PENDING_APPROVAL ? $review->approvalBlocker($user, $count) : null,
             'urls' => self::actionUrls($count) + [
                 'audit' => $audit && ! $audit->trashed() && Route::has('stock-audits.show') ? route('stock-audits.show', $audit->id) : null,
-                'back' => route('cycle-counting.queue'),
+                'back' => route('plg.cycle-counts.queue'),
             ],
         ];
     }
@@ -207,9 +207,9 @@ final class PagesController
             'count' => $view->summary($count),
             'lines' => $view->counterLines($user, $count),
             'urls' => [
-                'entry' => route('cycle-counting.actions.entries', ['count' => $count->id, 'line' => '__LINE__']),
-                'sheet' => route('cycle-counting.sheet', $count->id),
-                'back' => route('cycle-counting.queue'),
+                'entry' => route('plg.cycle-counts.actions.entries', ['count' => $count->id, 'line' => '__LINE__']),
+                'sheet' => route('plg.cycle-counts.sheet', $count->id),
+                'back' => route('plg.cycle-counts.queue'),
             ],
         ];
     }
@@ -231,7 +231,7 @@ final class PagesController
             'count' => $view->summary($count),
             'lines' => $lines,
             'printedBy' => $user->name,
-            'urls' => ['back' => route('cycle-counting.queue')],
+            'urls' => ['back' => route('plg.cycle-counts.queue')],
         ];
     }
 
@@ -256,7 +256,7 @@ final class PagesController
         return app(HistoryService::class)->for($user, $productId, $locationId) + [
             'filters' => ['product' => $productId, 'location' => $locationId],
             'locations' => $locations,
-            'urls' => ['self' => route('cycle-counting.history'), 'back' => route('cycle-counting.queue')],
+            'urls' => ['self' => route('plg.cycle-counts.history'), 'back' => route('plg.cycle-counts.queue')],
         ];
     }
 
@@ -276,10 +276,10 @@ final class PagesController
                 ->all(),
             'counters' => self::counters($organizationId),
             'urls' => [
-                'settings' => route('cycle-counting.actions.settings'),
-                'reasons' => route('cycle-counting.actions.reasons.store'),
-                'teams' => route('cycle-counting.actions.teams.store'),
-                'back' => route('cycle-counting.queue'),
+                'settings' => route('plg.cycle-counts.actions.settings'),
+                'reasons' => route('plg.cycle-counts.actions.reasons.store'),
+                'teams' => route('plg.cycle-counts.actions.teams.store'),
+                'back' => route('plg.cycle-counts.queue'),
             ],
         ];
     }
@@ -290,16 +290,16 @@ final class PagesController
     public static function actionUrls(CycleCount $count): array
     {
         return [
-            'recount' => route('cycle-counting.actions.recount', ['count' => $count->id, 'line' => '__LINE__']),
-            'assignRecount' => route('cycle-counting.actions.recount.assign', ['count' => $count->id, 'line' => '__LINE__']),
-            'reason' => route('cycle-counting.actions.reason', ['count' => $count->id, 'line' => '__LINE__']),
-            'submit' => route('cycle-counting.actions.submit', $count->id),
-            'approve' => route('cycle-counting.actions.approve', $count->id),
-            'reject' => route('cycle-counting.actions.reject', $count->id),
-            'assign' => route('cycle-counting.actions.assign', $count->id),
-            'cancel' => route('cycle-counting.actions.cancel', $count->id),
-            'count' => route('cycle-counting.count', $count->id),
-            'sheet' => route('cycle-counting.sheet', $count->id),
+            'recount' => route('plg.cycle-counts.actions.recount', ['count' => $count->id, 'line' => '__LINE__']),
+            'assignRecount' => route('plg.cycle-counts.actions.recount.assign', ['count' => $count->id, 'line' => '__LINE__']),
+            'reason' => route('plg.cycle-counts.actions.reason', ['count' => $count->id, 'line' => '__LINE__']),
+            'submit' => route('plg.cycle-counts.actions.submit', $count->id),
+            'approve' => route('plg.cycle-counts.actions.approve', $count->id),
+            'reject' => route('plg.cycle-counts.actions.reject', $count->id),
+            'assign' => route('plg.cycle-counts.actions.assign', $count->id),
+            'cancel' => route('plg.cycle-counts.actions.cancel', $count->id),
+            'count' => route('plg.cycle-counts.count', $count->id),
+            'sheet' => route('plg.cycle-counts.sheet', $count->id),
         ];
     }
 

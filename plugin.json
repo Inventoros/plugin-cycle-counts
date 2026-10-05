@@ -1,7 +1,7 @@
 {
     "name": "Basic Cycle Counts",
     "description": "Create cycle counts in Inventoros, assign SKUs or locations, scan actual quantities and review discrepancies through approval, adjustments and count history.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "author": "Inventoros",
     "author_url": "https://inventoros.com",
     "license": "AGPL-3.0-or-later",
@@ -20,7 +20,7 @@
         "namespace": "Inventoros\\Plugins\\CycleCounts",
         "table_prefix": "plg_cycle_counts_",
         "permission_prefix": "cycle-counts.",
-        "route_prefix": "cycle-counting",
+        "route_prefix": "p/cycle-counts",
         "depends": [],
         "integrates_with": ["barcode"],
         "kit_version": null

@@ -125,8 +125,8 @@ final class ApprovalTest extends TestCase
         $this->giveReasons($count);
         $this->submit($count)->assertOk();
 
-        $this->act($this->approver, "/cycle-counting/actions/counts/{$count->id}/reject", ['note' => ''])->assertStatus(422);
-        $this->act($this->approver, "/cycle-counting/actions/counts/{$count->id}/reject", ['note' => 'Recount aisle A'])->assertOk();
+        $this->act($this->approver, "/p/cycle-counts/actions/counts/{$count->id}/reject", ['note' => ''])->assertStatus(422);
+        $this->act($this->approver, "/p/cycle-counts/actions/counts/{$count->id}/reject", ['note' => 'Recount aisle A'])->assertOk();
 
         $count->refresh();
         $this->assertSame(CycleCount::REVIEW, $count->status);
@@ -135,7 +135,7 @@ final class ApprovalTest extends TestCase
 
         // Back in review: recount, resubmit, approve.
         $line = $this->line($count, $this->nut);
-        $this->act($this->reviewer, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/recount")->assertOk();
+        $this->act($this->reviewer, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/recount")->assertOk();
         $this->enter($this->counter2, $count, $line, 64093)->assertOk();
         $this->submit($count)->assertOk();
         $this->approve($count)->assertOk()->assertJsonPath('adjustments_posted', 0);

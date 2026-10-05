@@ -33,10 +33,10 @@ test('cycle count screenshots', async ({ page }, info) => {
     const project = info.project.name;
     await signIn(page);
 
-    await page.goto('/cycle-counting', { waitUntil: 'networkidle' });
+    await page.goto('/p/cycle-counts', { waitUntil: 'networkidle' });
     await shot(page, 'my-counts', project);
 
-    await page.goto(`/cycle-counting/counts/${codes.toCount}/count`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/counts/${codes.toCount}/count`, { waitUntil: 'networkidle' });
     await page.keyboard.type(String(codes.binC));
     await page.keyboard.press('Enter');
     await page.keyboard.type(String(codes.bolt));
@@ -50,21 +50,21 @@ test('cycle count screenshots', async ({ page }, info) => {
         return;
     }
 
-    await page.goto(`/cycle-counting/counts/${codes.inReview}`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/counts/${codes.inReview}`, { waitUntil: 'networkidle' });
     await shot(page, 'review', project);
 
-    await page.goto(`/cycle-counting/counts/${codes.pending}`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/counts/${codes.pending}`, { waitUntil: 'networkidle' });
     await shot(page, 'approval', project);
 
-    await page.goto(`/cycle-counting/counts/${codes.toCount}/sheet`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/counts/${codes.toCount}/sheet`, { waitUntil: 'networkidle' });
     await shot(page, 'count-sheet', project);
 
-    await page.goto(`/cycle-counting/history`, { waitUntil: 'networkidle' });
+    await page.goto(`/p/cycle-counts/history`, { waitUntil: 'networkidle' });
     await shot(page, 'history', project);
 
-    await page.goto('/cycle-counting/new', { waitUntil: 'networkidle' });
+    await page.goto('/p/cycle-counts/new', { waitUntil: 'networkidle' });
     await shot(page, 'new-count', project);
 
-    await page.goto('/cycle-counting/settings', { waitUntil: 'networkidle' });
+    await page.goto('/p/cycle-counts/settings', { waitUntil: 'networkidle' });
     await shot(page, 'settings', project);
 });

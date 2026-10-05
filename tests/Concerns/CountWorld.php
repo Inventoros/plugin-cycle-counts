@@ -201,7 +201,7 @@ trait CountWorld
     {
         $this->app['auth']->forgetGuards();
 
-        return $this->actingAs($user)->postJson("/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/entries", [
+        return $this->actingAs($user)->postJson("/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/entries", [
             'quantity' => $quantity,
             'client_id' => $clientId ?? 'c'.(++$this->clientSeq).bin2hex(random_bytes(4)),
         ]);
@@ -233,19 +233,19 @@ trait CountWorld
 
         foreach (CountLine::query()->where('count_id', $count->id)->get() as $line) {
             if ($line->variance() !== 0 && $line->status === CountLine::COUNTED) {
-                $this->act($this->reviewer, "/cycle-counting/actions/counts/{$count->id}/lines/{$line->id}/reason", ['reason_id' => $reason->id])->assertOk();
+                $this->act($this->reviewer, "/p/cycle-counts/actions/counts/{$count->id}/lines/{$line->id}/reason", ['reason_id' => $reason->id])->assertOk();
             }
         }
     }
 
     protected function submit(CycleCount $count, ?User $by = null): TestResponse
     {
-        return $this->act($by ?? $this->reviewer, "/cycle-counting/actions/counts/{$count->id}/submit");
+        return $this->act($by ?? $this->reviewer, "/p/cycle-counts/actions/counts/{$count->id}/submit");
     }
 
     protected function approve(CycleCount $count, ?User $by = null): TestResponse
     {
-        return $this->act($by ?? $this->approver, "/cycle-counting/actions/counts/{$count->id}/approve");
+        return $this->act($by ?? $this->approver, "/p/cycle-counts/actions/counts/{$count->id}/approve");
     }
 
     protected function binQuantity(Product $product, ProductLocation $location): int
