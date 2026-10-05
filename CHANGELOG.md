@@ -4,6 +4,13 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-10-05
+
+### Fixed
+
+- The counting pages stayed in English whatever language the user chose: the browser bundle shipped only the English messages. It now ships all 14.
+- CI installs the core's dependencies before placing the plugin in `plugins/`, so composer no longer warns about the plugin's classes.
+
 ## [1.0.1] - 2026-10-05
 
 ### Fixed
