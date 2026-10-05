@@ -1,52 +1,69 @@
-# Basic Cycle Counts
+# Basic Cycle Counts for Inventoros
 
-Count stock, review differences and approve adjustments. An Inventoros Official plugin, scaffolded from the plugin template (the sections below describe the scaffold and are replaced as the plugin is built).
+**Count stock, review differences and approve adjustments.** An Inventoros Official plugin (free, AGPL-3.0-or-later).
 
-| Part | Where |
-|------|-------|
-| Manifest (`requires`, UI bundle, portfolio metadata) | `plugin.json` |
-| PSR-4 autoloading without composer | `bootstrap.php` |
-| One registration class | `src/CycleCountsPlugin.php` |
-| Migrations, run on activation and rolled back on delete | `database/migrations`, `src/Support/Migrations.php`, `hooks/` |
-| A permission, with a fallback for cores that cannot register one | `src/Support/Permissions.php` |
-| A settings page in Vue, built with Vite, using the app's layout and components | `ui/`, `src/Http/Controllers/SettingsController.php` |
-| A write route (`web` group, CSRF, sign-in) | `CycleCountsPlugin::registerRoutes()` |
-| A sidebar item | `CycleCountsPlugin::registerNavigation()` |
-| A hook listener that queues a job | `CycleCountsPlugin::registerHooks()`, `src/Jobs/RecordActivity.php` |
-| An artisan command on the core scheduler | `src/Console/PruneActivityCommand.php`, `CycleCountsPlugin::registerSchedule()` |
-| Server and browser translations | `lang/`, `ui/src/locales/` |
-| Tests that run inside Inventoros | `tests/`, `phpunit*.xml` |
-| CI, packaging and releases | `.github/workflows/`, `bin/` |
+Create a cycle count for selected locations or SKUs and scan the stock you find. Compare expected quantities with actual counts to see where your records differ from the warehouse.
+
+Review discrepancies, approve the count and make inventory adjustments. Keep count history so your team can refer back to earlier results.
+
+![Reviewing a count: expected against counted, recounts and reason codes](docs/screenshots/review.png)
 
 ## Contents
 
-- [Requirements](#requirements)
-- [Start a new plugin](#start-a-new-plugin)
+- [What it adds to Inventoros](#what-it-adds-to-inventoros)
+- [Features](#features)
+- [Screenshots](#screenshots)
 - [Install](#install)
 - [Configure](#configure)
+- [How a count works](#how-a-count-works)
+- [Permissions](#permissions)
+- [How it changes inventory](#how-it-changes-inventory)
+- [Compatibility](#compatibility)
 - [Develop and test](#develop-and-test)
-- [Release](#release)
-- [Documentation](#documentation)
+- [FAQ](#faq)
 
-## Requirements
+## What it adds to Inventoros
 
-- Inventoros 2.0.0 or newer (`requires` in `plugin.json`)
-- PHP 8.4 or newer
-- Node 22 to build the UI bundle (not needed to install a released ZIP)
+Inventoros already has stock audits (create, start, count, complete with adjustments), scheduled cycle counts and approvals. This plugin does not replace any of that: **every count it makes is a core stock audit**, and the differences are booked by completing that audit. It adds the operator layer around it:
 
-## Start a new plugin
+| Core stock audits | Basic Cycle Counts adds |
+|-------------------|-------------------------|
+| One count per product | One line per product **and bin**, so a count says which shelf was wrong |
+| Anyone with the audit permission counts | Assignment to a person or a team, a due date and a **My counts** queue |
+| Counters see the system quantity | **Blind counts**: counters never receive expected quantities |
+| A count is a count | **Recounts** when a count is outside a tolerance (percent or value), by a **second counter** |
+| Complete books the differences | **Review** with reason codes, then **approval** by someone else, then completion |
+| Audit list | **Count history** per SKU and bin with variance figures, and **printable count sheets** |
 
-```bash
-gh repo create Inventoros/plugin-my-thing --private --template Inventoros/plugin-template --clone
-cd plugin-my-thing
-php bin/rename.php --slug=my-thing --name="My Thing" --class=MyThing
-```
+Deciding what to count and when (ABC classes, risk-based scheduling) and accuracy analytics are part of the separate Advanced Cycle Counts plugin.
 
-`bin/rename.php` rewrites the namespace (`Inventoros\Plugins\MyThing`), the table prefix (`plg_my_thing_`), the permission, route, command and translation prefixes, and the file names that carry them. Review the diff, then replace the Basic Cycle Counts features with your own.
+## Features
+
+- **Count sheets by location or SKU**: everything in one bin, chosen SKUs in every bin that holds them, or a draft stock audit (for example one a core cycle count schedule generated), counted bin by bin.
+- **Assignment**: to a person or a counting team, with a due date. **My counts** lists what each person can count now, soonest due first, overdue counts flagged.
+- **Blind counts** (on by default): the counting screen, the count sheet and the API never carry an expected quantity or any stock figure that gives it away.
+- **Scan to count**, keyboard and scanner first: scan a bin label, then items (each scan adds one), `x12` sets a quantity, Enter saves. Works at phone width and with keyboard-wedge scanners.
+- **Recount workflow**: a count further from the expected quantity than the tolerance percentage, or worth more than the value threshold, is counted again; optionally only by someone who has not counted that line. A recount that repeats the first count confirms it.
+- **Review**: expected against counted per bin, the difference, its percentage and value, every round and who counted it. Every difference needs a reason code before the count goes to approval; reviewers can ask for more recounts.
+- **Approval**: someone other than the submitter approves (core's admin self-approval setting applies), with the core permission to complete stock audits. Rejecting sends the count back to review with a note.
+- **Count history** per SKU and per bin: how often the count matched the records, net and average differences.
+- **Printable count sheets** in walking order, blind when the count is blind.
+- **REST API** for handhelds: My counts, a count's lines and count entry, with Sanctum tokens.
+- Translations in the 14 languages Inventoros ships.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![My counts](docs/screenshots/my-counts.png) | ![Counting a bin by scan](docs/screenshots/count.png) |
+| ![Waiting for approval](docs/screenshots/approval.png) | ![Count history](docs/screenshots/history.png) |
+| ![Printable count sheet](docs/screenshots/count-sheet.png) | ![New count](docs/screenshots/new-count.png) |
+
+On a phone: [My counts](docs/screenshots/my-counts-mobile.png), [counting](docs/screenshots/count-mobile.png). Also the [settings](docs/screenshots/settings.png) page.
 
 ## Install
 
-From a release: download `cycle-counts-X.Y.Z.zip` and upload it in **Plugins**, or install it from **Plugins > Marketplace** once it is listed. Then activate it.
+From a release: download `cycle-counts-X.Y.Z.zip` from the [releases](../../releases), upload it in **Plugins**, then activate it. Or install it from **Plugins > Marketplace** once it is listed.
 
 From source:
 
@@ -56,50 +73,109 @@ cp -r . /path/to/inventoros/plugins/cycle-counts     # the folder name is the sl
 php artisan plugin:activate cycle-counts              # from the Inventoros root
 ```
 
-Activation creates the plugin's tables. Deactivation keeps them. Deleting the plugin drops them and removes its permissions from roles; core data is never touched.
+Activation creates eight tables, all prefixed `plg_cycle_counts_` (counts, lines, entries, recounts, reasons, teams, team members, settings). Deactivation keeps them. Deleting the plugin drops them and removes its permissions from roles and permission sets. Stock audits, stock adjustments and stock levels are core records and stay.
 
 ## Configure
 
-Open **Basic Cycle Counts** in the sidebar (admins, or users with the **Manage Basic Cycle Counts** permission; on cores without plugin permissions, users with **Edit Settings**).
+Open **Cycle counts > Settings** (managers):
 
 | Setting | Default | Effect |
 |---------|---------|--------|
-| Greeting | `Hello from Basic Cycle Counts` | Shown on the settings page. |
-| Log low-stock alerts | off | Queues an activity line whenever a product drops to its minimum stock. |
+| Recount above (%) | 5 | A count further from the expected quantity than this percentage of it is counted again. 0 recounts every difference. |
+| Or above this value | off | A count whose difference is worth more than this (difference times unit cost, the way core values adjustments) is counted again. |
+| Recounts per line | 1 | How many recounts before a line goes to review anyway (0 to 5). |
+| Second counter | on | A recount must be done by someone who has not counted that line. |
+| Blind by default | on | New counts hide expected quantities from counters. |
 
-Activity older than 30 days is deleted daily at 04:10 by `cycle-counts:prune-activity`, which needs the Inventoros scheduler running (cron on cPanel, the scheduler container in Docker).
+Each count copies these when it is created, and the form lets a manager change them per count. The same page edits the **reason codes** (eight defaults are created on first use) and the **counting teams**.
+
+## How a count works
+
+1. **Create** (manager): choose a bin, SKUs or a draft stock audit, an assignee and a due date. The plugin creates the core stock audit, starts it (core takes the system quantities now) and makes one line per product and bin with the bin's quantity as the expected quantity.
+2. **Count** (counter): from **My counts**, open the counting screen. Scan the bin label, scan items, press Enter. Lines outside the tolerance go back for a recount; with the second-counter rule they appear in other counters' queues. Counting never touches stock or the core audit.
+3. **Review** (reviewer): when every line is counted the count moves to review. Give each difference a reason, ask for recounts where needed, then submit for approval.
+4. **Approve** (approver, not the submitter): approving books the differences (see below). Rejecting sends the count back to review with a note.
+
+A count assigned to a person can only be counted by them (or a manager); one assigned to a team by its members; an unassigned one by any counter. A recount can be handed to a particular person from the review page.
+
+## Permissions
+
+The plugin registers four permissions. Each needs the core permission listed next to it as well, so the plugin never grants more than core does. Admins hold them all.
+
+| Plugin permission | Lets a user | Core permission also needed |
+|-------------------|-------------|-----------------------------|
+| `cycle-counts.count` | See My counts, count, print count sheets | none |
+| `cycle-counts.review` | See expected and counted quantities, request recounts, give reasons, submit, see history | none |
+| `cycle-counts.approve` | Approve or reject a submitted count | `manage_stock_audits` (and `approve_stock_adjustments` when the organization requires approval for adjustments of that size) |
+| `cycle-counts.manage` | Create, assign and cancel counts, edit settings, reasons and teams; count anything | `create_stock_audits` |
+
+Warehouse restrictions apply everywhere: a count at a location is visible only to users who may access that location's warehouse. A SKU count spans every bin, so, like the core stock audit behind it, it is for users with access to all warehouses.
+
+Blind counts are only as blind as the counter's other permissions: give counters `cycle-counts.count` without the core stock audit, product and stock permissions that show quantities elsewhere in Inventoros.
+
+On a core without `register_permission()` every step falls back to `manage_stock_audits`.
+
+## How it changes inventory
+
+Nothing changes stock until a count is approved. Counted quantities stay in the plugin until then, so completing the audit from the core stock audit page cannot book them early (the plugin notices and closes its count without booking anything).
+
+On approval, in one database transaction with every product of the count locked:
+
+1. The bin lines are rolled up into the core audit items through `StockAuditService::recordCount()`: per product, the audit's system quantity plus the bin differences (bins not on the count are taken as recorded).
+2. The core audit is completed through `StockAuditService::complete()`. Core books one `recount` stock adjustment per product that differs, referencing the audit, through `StockAdjustment::adjust()`, so the ledger, webhooks and the audit page are exactly as for a core audit.
+3. Each counted bin is moved by its own difference through core's `ProductLocationStockService::applyDelta()`, so the per-bin breakdown matches the new totals. Stock found in the wrong bin moves the bins without changing the total.
+
+If stock left a counted bin after it was counted (so its difference would take the bin below zero), approval is refused and nothing at all is booked; recount that bin. A second approval (a double click, two approvers at once) finds the count already completed and books nothing. Cancelling a count closes its core audit without booking anything.
+
+## Compatibility
+
+- Inventoros 2.0.0 or newer with the plugin SDK of `main` (plugin permissions, shared components and plugin translations).
+- PHP 8.4 or newer. Tested on SQLite, PostgreSQL and MySQL.
+- Works with the Barcode Scanning plugin installed or not; the counting screen has its own scan field.
+- Routes: the pages and actions live under `/cycle-counting/...` (route names `cycle-counting.*`) because core already owns `/cycle-counts` and the `cycle-counts.*` route names for its cycle count schedules. The API is at `/api/v1/plugins/cycle-counts`, permissions and tables use the slug as usual.
+- SDK gaps, documented rather than worked around in core:
+  - Core stock audit items are per product and core completion books product totals only (no bin), so bin corrections are applied by the plugin through `ProductLocationStockService` in the same transaction.
+  - There is no page slot on the core stock audit pages, so the plugin links to the audit instead of adding its review there.
+  - Core has no hook or block before a stock audit is completed, so completing a plugin count's audit on the core page cannot be prevented; it books nothing (no counts were written to it) and the plugin marks its count as closed.
+  - Variants: core audits count products, not variants, so variant stock is not counted separately.
 
 ## Develop and test
 
-The tests boot a real Inventoros with the plugin activated through the normal lifecycle, so they need a core checkout:
+The tests run inside a real Inventoros:
 
 ```bash
 git clone https://github.com/Inventoros/Inventoros.git && cd Inventoros
 composer install && cp .env.example .env && php artisan key:generate
-git clone git@github.com:Inventoros/plugin-template.git plugins/cycle-counts
+git clone https://github.com/Inventoros/plugin-cycle-counts.git plugins/cycle-counts
 (cd plugins/cycle-counts/ui && npm ci && npm run build)
-vendor/bin/phpunit -c plugins/cycle-counts/phpunit.xml          # SQLite
-vendor/bin/phpunit -c plugins/cycle-counts/phpunit.pgsql.xml    # PostgreSQL (DB_HOST etc. from env)
+vendor/bin/phpunit -c plugins/cycle-counts/phpunit.xml
 ```
 
-CI does the same against `INVENTOROS_REF` on SQLite, PostgreSQL and MySQL, runs the core's own plugin-system tests with the plugin installed, then builds the ZIP and installs, activates, deactivates and deletes it through the core installer (`bin/verify-package.php`).
+Browser tests (keyboard only) need a served core with the plugin active:
 
-## Release
+```bash
+npm ci && npm run build && touch database/database.sqlite && php artisan migrate
+php artisan db:seed --class=E2ETestSeeder && php artisan plugin:activate cycle-counts
+php artisan serve --port=8000 &
+APP_URL=http://127.0.0.1:8000 npx playwright test -c plugins/cycle-counts/e2e/playwright.config.ts
+```
 
-1. Bump `version` in `plugin.json` (semver) and add a `## [X.Y.Z]` section to `CHANGELOG.md`.
-2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. The release workflow checks the tag against `plugin.json`, builds and verifies the ZIP, and attaches it with its sha256 to a GitHub release.
-4. The marketplace imports and signs it: `php artisan marketplace:import-release-asset cycle-counts <zip url>` on inventoros.com.
+`SCREENSHOTS=1` with the same command refreshes the images in `docs/screenshots`.
 
-`php bin/package.php` builds the same ZIP locally into `build/`.
+## FAQ
 
-## Documentation
+**Do I still need the core stock audit pages?** For viewing, yes: every count is listed there with its audit number. Count, review and approve plugin counts from the plugin's pages.
 
-- [docs/CONVENTIONS.md](docs/CONVENTIONS.md): repository layout, naming, testing, CI, packaging, licensing and the integration kit.
-- [docs/SDK-GAPS.md](docs/SDK-GAPS.md): what the Inventoros plugin SDK supports today and the extension points the portfolio still needs.
-- [docs/PLUGIN-MATRIX.md](docs/PLUGIN-MATRIX.md): every planned official plugin, its dependencies and build order.
-- The core guide: [docs/PLUGIN_DEVELOPMENT.md](https://github.com/Inventoros/Inventoros/blob/main/docs/PLUGIN_DEVELOPMENT.md).
+**Can I count what a core cycle count schedule generated?** Yes. Choose **A draft stock audit** when creating a count and pick the generated audit.
+
+**What does the counter see on a blind count?** The bin, the SKU, the product name and barcode, and their own counts. Never the expected quantity, another person's count or the difference.
+
+**Why was I not asked to recount my own line?** With the second-counter rule on, a recount goes to someone else.
+
+**Which scanners work?** Any scanner that types the code and sends Enter (keyboard-wedge or HID mode).
+
+**What happens to my data if I remove the plugin?** Assignments, counts, recounts, reasons and teams are deleted. The stock audits and the adjustments their approval booked are core data and stay.
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
+[AGPL-3.0-or-later](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
