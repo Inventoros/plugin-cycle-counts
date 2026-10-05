@@ -8,4 +8,5 @@ return [
     'approved' => '{0} Contagem aprovada. Nenhuma diferença a lançar.|{1} Contagem aprovada. :count ajuste de estoque lançado.|[2,*] Contagem aprovada. :count ajustes de estoque lançados.',
     'rejected' => 'Contagem devolvida para revisão.',
     'cancelled' => 'Contagem cíclica cancelada. Nada foi lançado.',
+    'audit_locked' => 'Esta auditoria é uma contagem cíclica em aberto. Revise e aprove em Contagens cíclicas, ou cancele a contagem lá.',
 ];

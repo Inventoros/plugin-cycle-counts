@@ -8,4 +8,5 @@ return [
     'approved' => '{0} Conteo aprobado. No hay diferencias que registrar.|{1} Conteo aprobado. Se registró :count ajuste de stock.|[2,*] Conteo aprobado. Se registraron :count ajustes de stock.',
     'rejected' => 'Conteo devuelto a revisión.',
     'cancelled' => 'Conteo cíclico cancelado. No se registró nada.',
+    'audit_locked' => 'Esta auditoría es un recuento cíclico abierto. Revísela y apruébela en Recuentos cíclicos, o cancele el recuento allí.',
 ];

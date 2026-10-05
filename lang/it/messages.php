@@ -8,4 +8,5 @@ return [
     'approved' => '{0} Conteggio approvato. Nessuna differenza da registrare.|{1} Conteggio approvato. :count aggiustamento di scorte registrato.|[2,*] Conteggio approvato. :count aggiustamenti di scorte registrati.',
     'rejected' => 'Conteggio rimandato in revisione.',
     'cancelled' => 'Inventario ciclico annullato. Non è stato registrato nulla.',
+    'audit_locked' => 'Questo inventario è un inventario ciclico aperto. Rivedilo e approvalo in Inventari ciclici, oppure annullalo da lì.',
 ];

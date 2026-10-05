@@ -9,6 +9,7 @@ use Inventoros\Plugins\CycleCounts\Http\Controllers\Api\CountsApiController;
 use Inventoros\Plugins\CycleCounts\Http\Controllers\CountsController;
 use Inventoros\Plugins\CycleCounts\Http\Controllers\PagesController;
 use Inventoros\Plugins\CycleCounts\Http\Controllers\SettingsController;
+use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 
 /**
@@ -28,11 +29,16 @@ final class CycleCountsPlugin
     public const SLUG = 'cycle-counts';
 
     /**
-     * URI and route-name prefix of the web pages and actions. Core already
-     * owns /cycle-counts and the cycle-counts.* route names (its scheduled
-     * cycle count pages), so the plugin's web routes use cycle-counting.
+     * Route-name prefix of the pages and actions: core reserves plg.{slug}.*
+     * for plugins (and owns cycle-counts.*, its count schedules).
      */
-    public const ROUTE = 'cycle-counting';
+    public const ROUTE = 'plg.cycle-counts';
+
+    /**
+     * URI prefix of the pages and actions: core reserves /p/{slug}/ for
+     * plugins (and owns /cycle-counts, its count schedules).
+     */
+    public const URI = 'p/cycle-counts';
 
     /**
      * @param  array<string, mixed>  $manifest
@@ -51,6 +57,17 @@ final class CycleCountsPlugin
         $this->registerApiRoutes();
         $this->registerPages();
         $this->registerNavigation();
+        $this->registerHooks();
+    }
+
+    /**
+     * Refuse completing an open count's stock audit from anywhere but the
+     * plugin's approval (core fires this filter since Inventoros#254; on
+     * older cores it never runs).
+     */
+    private function registerHooks(): void
+    {
+        add_filter('stock_audit_completing', [CompletionGuard::class, 'filter']);
     }
 
     /**
@@ -75,13 +92,13 @@ final class CycleCountsPlugin
 
     /**
      * Write routes, in the `web` group (session, CSRF, two-factor, locale),
-     * under /cycle-counting/actions so they never share a URI with a page.
+     * under /p/cycle-counts/actions so they never share a URI with a page.
      * Each action checks its own permission in the services.
      */
     private function registerRoutes(): void
     {
         Route::middleware(['web', 'auth', 'throttle:600,1'])
-            ->prefix(self::ROUTE.'/actions')
+            ->prefix(self::URI.'/actions')
             ->name(self::ROUTE.'.actions.')
             ->group(function (): void {
                 Route::post('counts', [CountsController::class, 'store'])->name('counts.store');
@@ -115,7 +132,7 @@ final class CycleCountsPlugin
 
         Route::middleware(['api', 'throttle:api', 'auth:sanctum', 'api.permission:'.$ability])
             ->prefix('api/v1/plugins/'.self::SLUG)
-            ->name('api.plugins.'.self::SLUG.'.')
+            ->name(self::ROUTE.'.api.')
             ->group(function (): void {
                 Route::get('counts', [CountsApiController::class, 'index'])->name('counts.index');
                 Route::get('counts/{count}', [CountsApiController::class, 'show'])->whereNumber('count')->name('counts.show');
@@ -141,7 +158,7 @@ final class CycleCountsPlugin
 
         foreach ($pages as $name => [$component, $uri, $title, $permission, $props]) {
             register_page(self::ROUTE.'.'.$name, 'Plugin::'.self::SLUG.'/'.$component, [
-                'uri' => self::ROUTE.$uri,
+                'uri' => self::URI.$uri,
                 'title' => $title,
                 'permission' => $permission,
                 'props' => $props,

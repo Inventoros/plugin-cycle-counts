@@ -8,4 +8,5 @@ return [
     'approved' => '{0} Sayım onaylandı. Kaydedilecek fark yok.|{1} Sayım onaylandı. :count stok düzeltmesi kaydedildi.|[2,*] Sayım onaylandı. :count stok düzeltmesi kaydedildi.',
     'rejected' => 'Sayım incelemeye geri gönderildi.',
     'cancelled' => 'Dönemsel sayım iptal edildi. Hiçbir şey kaydedilmedi.',
+    'audit_locked' => 'Bu stok sayımı açık bir dönemsel sayımdır. Dönemsel sayımlar bölümünde inceleyip onaylayın veya sayımı orada iptal edin.',
 ];
