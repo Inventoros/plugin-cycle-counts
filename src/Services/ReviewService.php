@@ -7,6 +7,7 @@ namespace Inventoros\Plugins\CycleCounts\Services;
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\InsufficientStockException;
 use App\Models\Inventory\Product;
+use App\Models\Inventory\ProductLocationStock;
 use App\Models\Inventory\StockAudit;
 use App\Models\Inventory\StockAuditItem;
 use App\Models\User;
@@ -20,6 +21,7 @@ use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Reason;
 use Inventoros\Plugins\CycleCounts\Models\Recount;
+use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 
 /**
@@ -38,9 +40,10 @@ use Inventoros\Plugins\CycleCounts\Support\Permissions;
  *  2. the core audit is completed through StockAuditService::complete(),
  *     which books one `recount` stock adjustment per product that differs,
  *     referencing the audit, through StockAdjustment::adjust(),
- *  3. each counted bin is moved by its own difference through core's
- *     ProductLocationStockService::applyDelta(), so the per-bin breakdown
- *     stays equal to the new totals.
+ *  3. each counted bin is brought to its counted quantity through core's
+ *     ProductLocationStockService::applyDelta() (see settleBins(): core
+ *     versions differ in what completion does to bins), so the per-bin
+ *     breakdown matches the count and the new totals.
  *
  * Nothing touches stock before approval, and a count is decided once: the
  * count row is locked and re-read, so a second approval (a double click, two
@@ -252,24 +255,15 @@ final class ReviewService
                     ->get()
                     ->keyBy('id');
 
+                $before = $this->binSnapshot($lines);
+
                 $this->writeCountsToAudit($audit, $lines, $approver);
 
-                $posted = $this->audits->complete($audit->fresh(), $approver, allowUncounted: true);
+                $posted = CompletionGuard::allow($audit->id, fn () => $this->audits->complete($audit->fresh(), $approver, allowUncounted: true));
+
+                $this->settleBins($lines, $before, $products);
 
                 foreach ($lines as $line) {
-                    $delta = (int) $line->counted_quantity - $line->expected_quantity;
-
-                    if ($line->binned && $line->location_id !== null && $delta !== 0) {
-                        try {
-                            $this->bins->applyDelta($products[$line->product_id], $line->location_id, $delta, allowNegativeBin: false);
-                        } catch (InsufficientStockException) {
-                            throw CountRefusal::conflict(
-                                'Stock left a counted bin after it was counted, so its difference cannot be booked. Request a recount of that bin.',
-                                'bin_moved',
-                            );
-                        }
-                    }
-
                     $line->forceFill(['status' => CountLine::POSTED, 'posted_at' => now()])->save();
                 }
 
@@ -363,7 +357,7 @@ final class ReviewService
                     if (StockAuditItem::query()->where('stock_audit_id', $audit->id)->whereNotNull('counted_quantity')->exists()) {
                         throw CountRefusal::conflict('Someone recorded counts on the stock audit itself; finish or clear it on the stock audit page.', 'audit_has_counts');
                     }
-                    $this->audits->complete($audit, $manager, allowUncounted: true);
+                    CompletionGuard::allow($audit->id, fn () => $this->audits->complete($audit, $manager, allowUncounted: true));
                 }
 
                 Recount::query()
@@ -383,6 +377,80 @@ final class ReviewService
     }
 
     // ---------- helpers ----------
+
+    /**
+     * Quantities of every bin that holds a counted binned product, read
+     * under the product locks just before core completes the audit.
+     *
+     * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
+     * @return array<int, array<int, int>> product id => [location id => quantity]
+     */
+    private function binSnapshot($lines): array
+    {
+        $productIds = $lines->filter(fn (CountLine $line) => $line->binned)->pluck('product_id')->unique()->all();
+
+        $snapshot = [];
+        foreach (ProductLocationStock::query()->whereIn('product_id', $productIds)->get() as $row) {
+            $snapshot[(int) $row->product_id][(int) $row->location_id] = (int) $row->quantity;
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * Bring every bin of the counted products to exactly what the count
+     * says: its quantity before completion plus the counted bin's
+     * difference (bins not on the count keep theirs).
+     *
+     * Core decides on its own what completion does to the bins: before
+     * Inventoros#254 it left them alone (product totals only); since then a
+     * location audit books into the audited bin and an organization-wide
+     * one drains shortfalls in fulfilment order and puts overages in the
+     * primary bin. Comparing against the snapshot, rather than adding the
+     * differences again, gives the same per-bin result on every core and
+     * never books a difference twice. Only bins that existed before are
+     * corrected, so a bin core seeds for a never-binned product stays.
+     *
+     * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
+     * @param  array<int, array<int, int>>  $before
+     * @param  \Illuminate\Support\Collection<int, Product>  $products
+     */
+    private function settleBins($lines, array $before, $products): void
+    {
+        $target = $before;
+        foreach ($lines as $line) {
+            if ($line->binned && $line->location_id !== null && isset($before[$line->product_id])) {
+                $target[$line->product_id][$line->location_id] = ($before[$line->product_id][$line->location_id] ?? 0)
+                    + (int) $line->counted_quantity - $line->expected_quantity;
+            }
+        }
+
+        foreach ($target as $productId => $bins) {
+            $now = ProductLocationStock::query()->where('product_id', $productId)->pluck('quantity', 'location_id');
+
+            // Lower bins first, so stock moving between bins never needs a
+            // bin to go below zero on the way.
+            $corrections = [];
+            foreach ($bins as $locationId => $quantity) {
+                $delta = $quantity - (int) ($now[$locationId] ?? 0);
+                if ($delta !== 0) {
+                    $corrections[$locationId] = $delta;
+                }
+            }
+            asort($corrections);
+
+            foreach ($corrections as $locationId => $delta) {
+                try {
+                    $this->bins->applyDelta($products[$productId], (int) $locationId, $delta, allowNegativeBin: false);
+                } catch (InsufficientStockException) {
+                    throw CountRefusal::conflict(
+                        'Stock left a counted bin after it was counted, so its difference cannot be booked. Request a recount of that bin.',
+                        'bin_moved',
+                    );
+                }
+            }
+        }
+    }
 
     /**
      * The net difference per product, as core will book it.
