@@ -153,6 +153,7 @@ The acting user must belong to the organization and may manage cycle counts; the
 
 ## Compatibility
 
+- On cores with organization memberships (Inventoros#257) members who joined from another organization are included; older cores use the home organization only.
 - Inventoros 2.0.0 or newer with the plugin SDK of `main` (plugin permissions, shared components and plugin translations).
 - PHP 8.4 or newer. Tested on SQLite, PostgreSQL and MySQL.
 - Works with the Barcode Scanning plugin installed or not; the counting screen has its own scan field.

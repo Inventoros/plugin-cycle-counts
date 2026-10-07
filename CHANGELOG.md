@@ -4,6 +4,12 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-10-07
+
+### Fixed
+
+- Members who belong to the organization through a membership rather than as their home organization can be chosen as counters, assigned counts and recounts, added to teams, and named as the acting user by other plugins. Users who are not members are still refused.
+
 ## [1.1.0] - 2026-10-05
 
 ### Added
