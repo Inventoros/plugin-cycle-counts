@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inventoros\Plugins\CycleCounts\Models\Reason;
 use Inventoros\Plugins\CycleCounts\Models\Team;
+use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 use Inventoros\Plugins\CycleCounts\Support\Settings;
 
@@ -134,7 +135,7 @@ final class SettingsController extends Controller
      */
     private function syncMembers(Team $team, array $ids): void
     {
-        $valid = User::query()->where('organization_id', $team->organization_id)->whereIn('id', $ids)->pluck('id')->all();
+        $valid = Members::query((int) $team->organization_id)->whereIn('users.id', $ids)->pluck('users.id')->all();
 
         $team->members()->sync(array_fill_keys($valid, ['organization_id' => $team->organization_id]));
     }

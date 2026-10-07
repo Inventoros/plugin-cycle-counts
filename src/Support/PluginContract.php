@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Inventoros\Plugins\CycleCounts\Support;
 
-use App\Models\User;
 use Illuminate\Support\Facades\Route;
 use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
@@ -53,7 +52,7 @@ final class PluginContract
         }
 
         $organizationId = (int) ($request['organization_id'] ?? 0);
-        $actor = User::query()->where('organization_id', $organizationId)->whereKey((int) ($request['actor_id'] ?? 0))->first();
+        $actor = $organizationId > 0 ? Members::userIn((int) ($request['actor_id'] ?? 0), $organizationId) : null;
 
         if ($organizationId <= 0 || $actor === null) {
             return self::refused('invalid', 'The acting user is not in that organization.');

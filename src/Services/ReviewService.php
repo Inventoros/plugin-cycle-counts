@@ -22,6 +22,7 @@ use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Reason;
 use Inventoros\Plugins\CycleCounts\Models\Recount;
 use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
+use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 
 /**
@@ -559,7 +560,7 @@ final class ReviewService
 
     private function assertRecountAssignee(User $actor, CycleCount $count, int $lineId, int $userId): void
     {
-        $assignee = User::query()->where('organization_id', $count->organization_id)->whereKey($userId)->first();
+        $assignee = Members::userIn($userId, (int) $count->organization_id);
 
         if ($assignee === null) {
             throw CountRefusal::invalid('That person is not in your organization.', 'assigned_to');

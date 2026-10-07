@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Team;
+use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 use Inventoros\Plugins\CycleCounts\Support\Settings;
 
@@ -329,7 +330,7 @@ final class CountPlanner
             throw CountRefusal::invalid('Assign the count to a person or to a team, not both.', 'assignee');
         }
 
-        if ($userId !== null && ! User::query()->where('organization_id', $organizationId)->whereKey((int) $userId)->exists()) {
+        if ($userId !== null && ! Members::isMember((int) $userId, $organizationId)) {
             throw CountRefusal::invalid('That person is not in your organization.', 'assignee_user_id');
         }
 

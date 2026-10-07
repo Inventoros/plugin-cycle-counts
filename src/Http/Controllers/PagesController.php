@@ -18,6 +18,7 @@ use Inventoros\Plugins\CycleCounts\Services\CountRefusal;
 use Inventoros\Plugins\CycleCounts\Services\CountView;
 use Inventoros\Plugins\CycleCounts\Services\HistoryService;
 use Inventoros\Plugins\CycleCounts\Services\ReviewService;
+use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 use Inventoros\Plugins\CycleCounts\Support\Settings;
 
@@ -310,11 +311,12 @@ final class PagesController
      */
     public static function counters(int $organizationId): array
     {
-        return User::query()
-            ->where('organization_id', $organizationId)
-            ->orderBy('name')
+        return Members::query($organizationId)
+            ->orderBy('users.name')
             ->limit(500)
             ->get()
+            ->map(fn (User $u) => Members::userIn($u, $organizationId))
+            ->filter()
             ->filter(fn (User $u) => Permissions::allows($u, Permissions::COUNT) || Permissions::allows($u, Permissions::MANAGE))
             ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])
             ->values()
