@@ -4,6 +4,11 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Approving a count with differences no longer fails with "Review all variances" when the organization sends stock adjustments to approval (Inventoros 2.6 and later) or when the count runs a stock audit that requires variance approval. The approval is recorded as core's variance review, in the approver's name and together with the completion. Core's rules apply whatever the size of the difference: the approver needs View Stock Audits and Approve Stock Adjustments, and did not count the stock that differs (admins may when the organization allows self-approval). The review page says so when they cannot. Older cores are unchanged.
+- When the last counter can no longer reach the warehouse, the count is recorded in core under whoever submitted it instead of under the approver.
+
 ## [1.1.1] - 2026-10-07
 
 ### Fixed

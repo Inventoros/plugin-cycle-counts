@@ -115,7 +115,7 @@ final class ApprovalTest extends TestCase
 
         $this->approve($count)->assertForbidden();
 
-        $approver = $this->worker([Permissions::APPROVE, 'manage_stock_audits', 'approve_stock_adjustments']);
+        $approver = $this->worker([Permissions::APPROVE, 'manage_stock_audits', 'view_stock_audits', 'approve_stock_adjustments']);
         $this->approve($count, $approver)->assertOk();
     }
 
