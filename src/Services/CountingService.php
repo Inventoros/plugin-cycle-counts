@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Inventoros\Plugins\CycleCounts\Services;
 
 use App\Models\Inventory\Product;
+use App\Models\Inventory\ProductLocationStock;
 use App\Models\User;
 use App\Services\ApprovalService;
+use App\Services\ProductLocationStockService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Inventoros\Plugins\CycleCounts\Models\CountEntry;
@@ -29,6 +31,7 @@ final class CountingService
     public function __construct(
         private readonly CountAccess $access,
         private readonly ApprovalService $approvals,
+        private readonly ProductLocationStockService $bins,
     ) {}
 
     /**
@@ -105,6 +108,7 @@ final class CountingService
                 }
 
                 $line->fill([
+                    'expected_quantity' => $this->expectedNow($locked, $line),
                     'counted_quantity' => $quantity,
                     'first_counter_id' => $line->first_counter_id ?? $user->id,
                     'last_counter_id' => $user->id,
@@ -148,6 +152,26 @@ final class CountingService
         }
 
         return ['line' => $line, 'replayed' => false, 'recount_requested' => $recountRequested];
+    }
+
+    /**
+     * What the records say is there at the moment it is counted. Stock that
+     * moved since the count was created (or since the previous round) is
+     * already gone from, or added to, the shelf: measured against an older
+     * quantity it would be booked a second time.
+     */
+    private function expectedNow(CycleCount $count, CountLine $line): int
+    {
+        $product = Product::withoutGlobalScopes()->withTrashed()->whereKey($line->product_id)->lockForUpdate()->first();
+
+        if ($product === null || ($line->binned && $line->location_id === null)) {
+            return $line->expected_quantity;
+        }
+
+        // A product counted as a whole may have been put into bins since.
+        $inBin = $line->binned || ($count->location_id !== null && ProductLocationStock::query()->where('product_id', $product->id)->exists());
+
+        return $inBin ? $this->bins->quantityAt($product, (int) $line->location_id) : (int) $product->stock;
     }
 
     /**

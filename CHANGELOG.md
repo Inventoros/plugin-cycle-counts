@@ -8,6 +8,9 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 - Approving a count with differences no longer fails with "Review all variances" when the organization sends stock adjustments to approval (Inventoros 2.6 and later) or when the count runs a stock audit that requires variance approval. The approval is recorded as core's variance review, in the approver's name and together with the completion. Core's rules apply whatever the size of the difference: the approver needs View Stock Audits and Approve Stock Adjustments, and did not count the stock that differs (admins may when the organization allows self-approval). The review page says so when they cannot. Older cores are unchanged.
 - When the last counter can no longer reach the warehouse, the count is recorded in core under whoever submitted it instead of under the approver.
+- Stock that moves while a count is open is no longer misbooked. On Inventoros 2.6 and later, stock sold or received between counting and approval was undone in the product total, which then disagreed with its bins. On every version, stock that moved between creating the count and counting (or recounting) a line was booked a second time. A line is now measured against what is on record when it is counted, and approval books exactly that difference on top of whatever moved since.
+- An approval that would take a product or a bin below zero is refused on every version, says which product when it is the total, and books nothing. A recount after the refusal can be approved.
+- On Inventoros versions that audit variants, or a line per bin of a warehouse, a product with several audit lines had its difference booked on each of them. Cycle counts of products with variants, and of audits with a line per bin, are now refused with the products named. Counts of them that are already open can be cancelled but not approved.
 
 ## [1.1.1] - 2026-10-07
 

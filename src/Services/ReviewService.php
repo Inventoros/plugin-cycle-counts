@@ -23,6 +23,7 @@ use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Reason;
 use Inventoros\Plugins\CycleCounts\Models\Recount;
+use Inventoros\Plugins\CycleCounts\Support\AuditLines;
 use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
 use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
@@ -39,8 +40,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * rejects. On approval, in one transaction:
  *
  *  1. the counts are written to the core audit items through
- *     StockAuditService::recordCount() (per product: the audit's system
- *     quantity plus the bin differences),
+ *     StockAuditService::recordCount() (per product: core's system quantity
+ *     plus the bin differences found when the bins were counted, so stock
+ *     that moved since stays moved),
  *  2. the core audit is completed through StockAuditService::complete(),
  *     which books one `recount` stock adjustment per product that differs,
  *     referencing the audit, through StockAdjustment::adjust(). When core
@@ -257,6 +259,11 @@ final class ReviewService
                     throw CountRefusal::conflict('The stock audit behind this count was completed or removed outside cycle counts; nothing was booked.', 'closed_in_core');
                 }
 
+                $problem = AuditLines::problem($audit);
+                if ($problem !== null) {
+                    throw CountRefusal::conflict($problem[0].' Nothing was booked.', $problem[1]);
+                }
+
                 $lines = CountLine::query()->where('count_id', $locked->id)->get();
 
                 // Lock every product once, in id order, before core books
@@ -270,7 +277,7 @@ final class ReviewService
 
                 $before = $this->binSnapshot($lines);
 
-                $this->writeCountsToAudit($locked, $audit, $lines, $approver);
+                $this->writeCountsToAudit($locked, $audit, $lines, $products, $approver);
 
                 $posted = $this->completeAudit($audit, $lines, $approver, $note);
 
@@ -456,10 +463,7 @@ final class ReviewService
                 try {
                     $this->bins->applyDelta($products[$productId], (int) $locationId, $delta, allowNegativeBin: false);
                 } catch (InsufficientStockException) {
-                    throw CountRefusal::conflict(
-                        'Stock left a counted bin after it was counted, so its difference cannot be booked. Request a recount of that bin.',
-                        'bin_moved',
-                    );
+                    throw $this->binMoved();
                 }
             }
         }
@@ -604,15 +608,22 @@ final class ReviewService
     }
 
     /**
-     * Roll the bin lines up into the core audit items: per product, the
-     * audit's system quantity plus the sum of the bin differences (bins not
-     * on the count are taken as recorded). Recorded under the last counter
-     * when they may still reach the location, else under whoever submitted
-     * the count, else under the approver.
+     * Roll the bin lines up into the core audit items: per product, core's
+     * system quantity plus the sum of the bin differences (bins not on the
+     * count are taken as recorded), so core books exactly that sum. Recorded
+     * under the last counter when they may still reach the location, else
+     * under whoever submitted the count, else under the approver.
+     *
+     * The system quantity is the one from when the audit started, or, since
+     * Inventoros 2.6, the stock on hand when the count is recorded (which is
+     * now). They differ only when stock moved in between: the count is then
+     * measured against what is on hand, and once more against the system
+     * quantity core kept when that is another one.
      *
      * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
+     * @param  \Illuminate\Support\Collection<int, Product>  $products  locked by the caller
      */
-    private function writeCountsToAudit(CycleCount $count, StockAudit $audit, $lines, User $approver): void
+    private function writeCountsToAudit(CycleCount $count, StockAudit $audit, $lines, $products, User $approver): void
     {
         $byProduct = $lines->groupBy('product_id');
         $people = User::query()->whereIn('id', $lines->pluck('last_counter_id')->push($count->submitted_by)->filter()->unique()->all())->get()->keyBy('id');
@@ -624,7 +635,15 @@ final class ReviewService
             }
 
             $difference = $productLines->sum(fn (CountLine $line) => (int) $line->counted_quantity - $line->expected_quantity);
-            $counted = max(0, $item->system_quantity + $difference);
+            $product = $products[$item->product_id];
+            $locationId = ($audit->getAttributes()['warehouse_id'] ?? null) !== null ? $item->location_id : $audit->warehouse_location_id;
+            $onHand = $locationId === null ? (int) $product->stock : $this->bins->onHandAt($product, (int) $locationId);
+            $moved = $onHand !== (int) $item->system_quantity;
+            $counted = $moved ? $onHand + $difference : max(0, $onHand + $difference);
+
+            if ($counted < 0) {
+                throw $locationId === null ? $this->stockMoved($product) : $this->binMoved();
+            }
             $bins = $productLines->count();
             $note = 'Basic Cycle Counts: '.$bins.' '.($bins === 1 ? 'line' : 'lines').' counted';
 
@@ -636,17 +655,58 @@ final class ReviewService
                 $approver,
             ]));
 
-            foreach ($candidates as $index => $candidate) {
-                try {
-                    $this->audits->recordCount($audit, $item, $candidate, $counted, $note);
-                    break;
-                } catch (AuthorizationException $e) {
-                    if ($index === array_key_last($candidates)) {
-                        throw $e;
-                    }
+            $this->recordCount($audit, $item, $candidates, $counted, $note);
+
+            if ($moved && (int) $item->system_quantity !== $onHand) {
+                $counted = (int) $item->system_quantity + $difference;
+                if ($counted < 0) {
+                    throw $this->stockMoved($product);
+                }
+                $this->recordCount($audit, $item, $candidates, $counted, $note);
+            }
+
+            // Core books this without asking whether the total can take it.
+            $booked = $counted - (int) $item->system_quantity;
+            if ($booked < 0 && (int) $product->stock + $booked < 0) {
+                throw $this->stockMoved($product);
+            }
+        }
+    }
+
+    /**
+     * Record the count under the first of $candidates core accepts.
+     *
+     * @param  array<int, User>  $candidates
+     */
+    private function recordCount(StockAudit $audit, StockAuditItem $item, array $candidates, int $counted, string $note): void
+    {
+        foreach ($candidates as $index => $candidate) {
+            try {
+                $this->audits->recordCount($audit, $item, $candidate, $counted, $note);
+
+                return;
+            } catch (AuthorizationException $e) {
+                if ($index === array_key_last($candidates)) {
+                    throw $e;
                 }
             }
         }
+    }
+
+    private function stockMoved(Product $product): CountRefusal
+    {
+        return CountRefusal::conflict(
+            "Stock of {$product->sku} left after it was counted, so booking its difference would take it below zero. Send the count back and request a recount.",
+            'stock_moved',
+        );
+    }
+
+    private function binMoved(): CountRefusal
+    {
+        return CountRefusal::conflict(
+            'Stock left a counted bin after it was counted, so its difference cannot be booked. Send the count back and request a recount of that bin.',
+            'bin_moved',
+        );
     }
 
     /**
