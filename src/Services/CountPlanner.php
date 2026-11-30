@@ -11,6 +11,7 @@ use App\Models\Inventory\ProductLocationStock;
 use App\Models\Inventory\StockAudit;
 use App\Models\User;
 use App\Services\StockAuditService;
+use App\Services\StockAuditSnapshot;
 use App\Services\WarehouseAccessService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
@@ -43,6 +44,13 @@ use Inventoros\Plugins\CycleCounts\Support\Settings;
  */
 final class CountPlanner
 {
+    /**
+     * SKUs create() left out because they have variants.
+     *
+     * @var array<int, string>
+     */
+    public private(set) array $skippedVariants = [];
+
     public function __construct(
         private readonly StockAuditService $audits,
         private readonly WarehouseAccessService $warehouses,
@@ -77,6 +85,7 @@ final class CountPlanner
         }
 
         $defaults = Settings::for($organizationId)->all();
+        $this->skippedVariants = [];
 
         try {
             return DB::transaction(function () use ($actor, $organizationId, $kind, $data, $defaults, $onlyLocations) {
@@ -152,7 +161,7 @@ final class CountPlanner
                 ->whereColumn('product_location_stocks.product_id', 'products.id'))
             ->pluck('id');
 
-        $productIds = $this->activeProductIds($organizationId, $binned->merge($unbinned));
+        $productIds = $this->withoutVariants($this->activeProductIds($organizationId, $binned->merge($unbinned)));
 
         if ($productIds === []) {
             throw CountRefusal::invalid('There is no stock recorded at that location to count.', 'empty');
@@ -174,7 +183,7 @@ final class CountPlanner
      */
     private function auditForProducts(User $actor, int $organizationId, array $data): array
     {
-        $productIds = $this->activeProductIds($organizationId, collect($data['product_ids'] ?? []));
+        $productIds = $this->withoutVariants($this->activeProductIds($organizationId, collect($data['product_ids'] ?? [])));
 
         if ($productIds === []) {
             throw CountRefusal::invalid('Choose at least one active product to count.', 'products');
@@ -265,6 +274,14 @@ final class CountPlanner
                 continue;
             }
 
+            // Bins in other warehouses are not on the audit.
+            if ($item->location_id !== null && AuditLines::areBinsOfAWarehouse($audit)) {
+                $bin = $productBins->firstWhere('location_id', $item->location_id);
+                $rows[] = [$product, (int) $item->location_id, $productBins->isNotEmpty(), (int) ($productBins->isEmpty() ? $product->stock : $bin?->quantity)];
+
+                continue;
+            }
+
             if ($productBins->isEmpty()) {
                 $rows[] = [$product, $product->location_id, false, (int) $product->stock];
 
@@ -318,6 +335,40 @@ final class CountPlanner
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->all();
+    }
+
+    /**
+     * Leave out the products a core audit has a line per variant for (since
+     * Inventoros 2.1), which cannot be counted here. When nothing else is
+     * left they stay, and the count is refused.
+     *
+     * @param  array<int, int>  $productIds
+     * @return array<int, int>
+     */
+    private function withoutVariants(array $productIds): array
+    {
+        if (! class_exists(StockAuditSnapshot::class)) {
+            return $productIds;
+        }
+
+        $variants = Product::withoutGlobalScopes()
+            ->whereIn('id', $productIds)
+            ->where('has_variants', true)
+            ->whereExists(fn ($q) => $q->selectRaw('1')
+                ->from('product_variants')
+                ->whereColumn('product_variants.product_id', 'products.id')
+                ->whereNull('product_variants.deleted_at'))
+            ->orderBy('sku')
+            ->pluck('sku', 'id');
+        $rest = array_values(array_diff($productIds, $variants->keys()->all()));
+
+        if ($rest === []) {
+            return $productIds;
+        }
+
+        $this->skippedVariants = $variants->values()->all();
+
+        return $rest;
     }
 
     private function name(array $data, string $fallback): string

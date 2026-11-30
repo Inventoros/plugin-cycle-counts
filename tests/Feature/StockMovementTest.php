@@ -11,6 +11,7 @@ use App\Models\Inventory\StockAudit;
 use App\Models\User;
 use App\Services\LocationStockReconciliationService;
 use App\Services\ProductLocationStockService;
+use App\Services\StockReservationService;
 use Illuminate\Support\Facades\DB;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
@@ -322,5 +323,70 @@ final class StockMovementTest extends TestCase
         $this->assertSame(48, $this->binQuantity($this->nut, $this->binA));
         $this->assertSame([-2], $this->recounts());
         $this->assertBinsAddUp();
+    }
+
+    public function test_a_bin_core_adds_to_a_binned_product_is_not_counted_twice(): void
+    {
+        // All the stock is in bin A; its home location has no bin row yet.
+        $screw = $this->product('SCR-1', 'Screw', [[$this->binA, 5]], home: $this->annexBin);
+        $count = $this->skuCount([$screw], ['max_recounts' => 0]);
+        $count = $this->submitted($count, [$this->line($count, $screw)->id => 8]);
+
+        $this->approve($count, $this->supervisor)->assertOk();
+
+        $this->assertSame(8, (int) $screw->fresh()->stock);
+        $this->assertSame(8, $this->binQuantity($screw, $this->binA));
+        $this->assertSame(0, $this->binQuantity($screw, $this->annexBin));
+        $this->assertSame([3], $this->recounts());
+        $this->assertBinsAddUp();
+    }
+
+    public function test_stock_found_missing_from_a_bin_with_holds_can_be_approved(): void
+    {
+        if (! class_exists(StockReservationService::class)) {
+            $this->markTestSkipped('This Inventoros has no bin holds.');
+        }
+
+        $screw = $this->product('SCR-1', 'Screw', [[$this->binA, 5], [$this->binB, 10]]);
+        app(StockReservationService::class)->reserve($screw, null, 5, 'shop', 'CART-1', $this->binA->id);
+        $count = $this->skuCount([$screw], ['max_recounts' => 0]);
+        $count = $this->submitted($count, [$this->line($count, $screw, $this->binA)->id => 3]);
+
+        // Core takes the two units from the free ones in bin B first.
+        $this->approve($count, $this->supervisor)->assertOk();
+
+        $this->assertSame(13, (int) $screw->fresh()->stock);
+        $this->assertSame(3, $this->binQuantity($screw, $this->binA));
+        $this->assertSame(10, $this->binQuantity($screw, $this->binB));
+        $this->assertSame([-2], $this->recounts());
+        $this->assertBinsAddUp();
+    }
+
+    public function test_a_difference_is_not_cut_short_when_stock_is_back_at_its_starting_quantity(): void
+    {
+        // Without a home location the product stays out of the bins.
+        $washer = $this->product('WSH-1', 'Washer', [], unbinnedStock: 10);
+        $count = $this->skuCount([$washer], ['max_recounts' => 0]);
+        $moves = fn (int $quantity) => StockAdjustment::adjust(product: $washer->fresh(), quantity: $quantity, type: 'manual', reason: 'Moved meanwhile', actor: $this->admin);
+        $moves(5);
+        $count = $this->submitted($count, [$this->line($count, $washer)->id => 0]); // 15 on record
+        $moves(-5);
+
+        $this->approve($count, $this->supervisor)->assertStatus(409)->assertJsonPath('error', 'stock_moved');
+
+        $this->assertNothingBooked($count);
+        $this->assertSame(10, (int) $washer->fresh()->stock);
+    }
+
+    public function test_a_product_below_zero_without_a_difference_does_not_block_the_count(): void
+    {
+        $washer = $this->product('WSH-1', 'Washer', [[$this->annexBin, 0]], unbinnedStock: -3);
+        $count = $this->skuCount([$washer, $this->nut], ['max_recounts' => 0]);
+        $count = $this->submitted($count, [$this->line($count, $this->nut)->id => 64000]);
+
+        $this->approve($count, $this->supervisor)->assertOk()->assertJsonPath('adjustments_posted', 1);
+
+        $this->assertSame(-3, (int) $washer->fresh()->stock);
+        $this->assertSame([-93], $this->recounts());
     }
 }

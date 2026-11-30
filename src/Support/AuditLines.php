@@ -39,6 +39,16 @@ final class AuditLines
         return null;
     }
 
+    /**
+     * Whether the lines of this audit are bins of one warehouse: core then
+     * measures and books each line at its own location. (Audits limited to a
+     * warehouse exist since Inventoros 2.1.)
+     */
+    public static function areBinsOfAWarehouse(StockAudit $audit): bool
+    {
+        return ($audit->getAttributes()['warehouse_id'] ?? null) !== null;
+    }
+
     private static function skus(Collection $items): string
     {
         $skus = Product::withoutGlobalScopes()->whereIn('id', $items->pluck('product_id')->unique()->all())->orderBy('sku')->pluck('sku');

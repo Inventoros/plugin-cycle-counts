@@ -3,6 +3,7 @@
 return [
     'saved' => '已保存。',
     'created' => '循环盘点已创建，盘点人员现在可以开始。',
+    'variants_skipped' => '已跳过带变体的产品（:skus）。请通过盘点来清点这些产品。',
     'recount_requested' => '已请求复盘。',
     'submitted' => '盘点已提交审批。',
     'approved' => '{0} 盘点已批准，没有需要过账的差异。|{1} 盘点已批准，已过账 :count 笔库存调整。|[2,*] 盘点已批准，已过账 :count 笔库存调整。',

@@ -27,6 +27,8 @@ use Inventoros\Plugins\CycleCounts\Support\AuditLines;
 use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
 use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
+use ReflectionMethod;
+use ReflectionParameter;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
@@ -254,17 +256,16 @@ final class ReviewService
                     throw CountRefusal::conflict('This count has already been decided.', 'already_decided');
                 }
 
-                $audit = StockAudit::query()->whereKey($locked->stock_audit_id)->first();
+                // Every read up to the product locks takes a lock itself: on
+                // MySQL the first plain read fixes what the later ones see,
+                // and a movement that commits while we wait for the products
+                // would be missed and undone.
+                $audit = StockAudit::query()->whereKey($locked->stock_audit_id)->lockForUpdate()->first();
                 if ($audit === null || $audit->status !== 'in_progress') {
                     throw CountRefusal::conflict('The stock audit behind this count was completed or removed outside cycle counts; nothing was booked.', 'closed_in_core');
                 }
 
-                $problem = AuditLines::problem($audit);
-                if ($problem !== null) {
-                    throw CountRefusal::conflict($problem[0].' Nothing was booked.', $problem[1]);
-                }
-
-                $lines = CountLine::query()->where('count_id', $locked->id)->get();
+                $lines = CountLine::query()->where('count_id', $locked->id)->lockForUpdate()->get();
 
                 // Lock every product once, in id order, before core books
                 // anything: the bin moves below run under the same locks.
@@ -274,6 +275,11 @@ final class ReviewService
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
+
+                $problem = AuditLines::problem($audit);
+                if ($problem !== null) {
+                    throw CountRefusal::conflict($problem[0].' Nothing was booked.', $problem[1]);
+                }
 
                 $before = $this->binSnapshot($lines);
 
@@ -428,8 +434,10 @@ final class ReviewService
      * one drains shortfalls in fulfilment order and puts overages in the
      * primary bin. Comparing against the snapshot, rather than adding the
      * differences again, gives the same per-bin result on every core and
-     * never books a difference twice. Only bins that existed before are
-     * corrected, so a bin core seeds for a never-binned product stays.
+     * never books a difference twice. Only products that had bins before are
+     * corrected, so a bin core seeds for a never-binned product stays; a bin
+     * core adds to a binned product is emptied again. Units missing from a
+     * bin are gone, held or not, as they are for core's own recounts.
      *
      * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
      * @param  array<int, array<int, int>>  $before
@@ -437,6 +445,10 @@ final class ReviewService
      */
     private function settleBins($lines, array $before, $products): void
     {
+        $asCorrection = in_array('respectHolds', array_map(fn (ReflectionParameter $parameter) => $parameter->getName(), (new ReflectionMethod($this->bins, 'applyDelta'))->getParameters()), true)
+            ? ['respectHolds' => false]
+            : []; // Inventoros 2.0 has no bin holds.
+
         $target = $before;
         foreach ($lines as $line) {
             if ($line->binned && $line->location_id !== null && isset($before[$line->product_id])) {
@@ -451,7 +463,7 @@ final class ReviewService
             // Lower bins first, so stock moving between bins never needs a
             // bin to go below zero on the way.
             $corrections = [];
-            foreach ($bins as $locationId => $quantity) {
+            foreach ($bins + $now->map(fn () => 0)->all() as $locationId => $quantity) {
                 $delta = $quantity - (int) ($now[$locationId] ?? 0);
                 if ($delta !== 0) {
                     $corrections[$locationId] = $delta;
@@ -461,7 +473,7 @@ final class ReviewService
 
             foreach ($corrections as $locationId => $delta) {
                 try {
-                    $this->bins->applyDelta($products[$productId], (int) $locationId, $delta, allowNegativeBin: false);
+                    $this->bins->applyDelta($products[$productId], (int) $locationId, $delta, ...['allowNegativeBin' => false] + $asCorrection);
                 } catch (InsufficientStockException) {
                     throw $this->binMoved();
                 }
@@ -616,7 +628,7 @@ final class ReviewService
      *
      * The system quantity is the one from when the audit started, or, since
      * Inventoros 2.6, the stock on hand when the count is recorded (which is
-     * now). They differ only when stock moved in between: the count is then
+     * now). They differ only when stock moved in between: the count is
      * measured against what is on hand, and once more against the system
      * quantity core kept when that is another one.
      *
@@ -636,12 +648,17 @@ final class ReviewService
 
             $difference = $productLines->sum(fn (CountLine $line) => (int) $line->counted_quantity - $line->expected_quantity);
             $product = $products[$item->product_id];
-            $locationId = ($audit->getAttributes()['warehouse_id'] ?? null) !== null ? $item->location_id : $audit->warehouse_location_id;
+            $locationId = AuditLines::areBinsOfAWarehouse($audit) ? $item->location_id : $audit->warehouse_location_id;
             $onHand = $locationId === null ? (int) $product->stock : $this->bins->onHandAt($product, (int) $locationId);
-            $moved = $onHand !== (int) $item->system_quantity;
-            $counted = $moved ? $onHand + $difference : max(0, $onHand + $difference);
+            $counted = $onHand + $difference;
 
             if ($counted < 0) {
+                // Already below zero on record: nothing to book here, and
+                // core cannot take a count below zero.
+                if ($difference === 0) {
+                    continue;
+                }
+
                 throw $locationId === null ? $this->stockMoved($product) : $this->binMoved();
             }
             $bins = $productLines->count();
@@ -657,7 +674,7 @@ final class ReviewService
 
             $this->recordCount($audit, $item, $candidates, $counted, $note);
 
-            if ($moved && (int) $item->system_quantity !== $onHand) {
+            if ((int) $item->system_quantity !== $onHand) {
                 $counted = (int) $item->system_quantity + $difference;
                 if ($counted < 0) {
                     throw $this->stockMoved($product);

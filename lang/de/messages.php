@@ -3,6 +3,7 @@
 return [
     'saved' => 'Gespeichert.',
     'created' => 'Zykluszählung angelegt. Die Zähler können jetzt beginnen.',
+    'variants_skipped' => 'Produkte mit Varianten wurden ausgelassen (:skus). Zählen Sie sie mit einer Inventur.',
     'recount_requested' => 'Nachzählung angefordert.',
     'submitted' => 'Zählung zur Genehmigung eingereicht.',
     'approved' => '{0} Zählung genehmigt. Keine Differenzen zu buchen.|{1} Zählung genehmigt. :count Bestandsanpassung gebucht.|[2,*] Zählung genehmigt. :count Bestandsanpassungen gebucht.',

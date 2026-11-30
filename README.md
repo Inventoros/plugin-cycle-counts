@@ -162,7 +162,7 @@ The acting user must belong to the organization and may manage cycle counts; the
   - Core stock audit items are per product, so a count across several bins of one product cannot tell core which bin each difference belongs to; the plugin settles the bins through `ProductLocationStockService` in the same transaction.
   - There is no page slot on the core stock audit pages, so the plugin links to the audit instead of adding its review there.
   - Completing an open count's audit from the core page is refused through `stock_audit_completing` (Inventoros#254). Older cores have no such filter: there it books nothing and the plugin closes its count.
-  - Variants: lines are per product and bin, so on cores that audit variants (Inventoros 2.1 and later) products with variants are refused, and so are warehouse audits with a line per bin of a product; count those with a stock audit. On older cores audits count products, not variants.
+  - Variants: lines are per product and bin, so on cores that audit variants (Inventoros 2.1 and later) a count of SKUs or of a location leaves products with variants out and says so; a count of nothing else, or of a draft audit that has them, is refused, and so is a warehouse audit with a line per bin of a product. Count those with a stock audit. On older cores audits count products, not variants.
 
 ## Develop and test
 
