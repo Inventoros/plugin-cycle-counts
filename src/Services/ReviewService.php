@@ -6,6 +6,7 @@ namespace Inventoros\Plugins\CycleCounts\Services;
 
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\InvalidStateException;
 use App\Models\Inventory\Product;
 use App\Models\Inventory\ProductLocationStock;
 use App\Models\Inventory\StockAudit;
@@ -13,6 +14,7 @@ use App\Models\Inventory\StockAuditItem;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\ProductLocationStockService;
+use App\Services\StockAuditReviewService;
 use App\Services\StockAuditService;
 use App\Support\ApprovalSettings;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -21,9 +23,11 @@ use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Reason;
 use Inventoros\Plugins\CycleCounts\Models\Recount;
+use Inventoros\Plugins\CycleCounts\Support\AuditLines;
 use Inventoros\Plugins\CycleCounts\Support\CompletionGuard;
 use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Review, approval and the hand-over to core.
@@ -36,11 +40,15 @@ use Inventoros\Plugins\CycleCounts\Support\Permissions;
  * rejects. On approval, in one transaction:
  *
  *  1. the counts are written to the core audit items through
- *     StockAuditService::recordCount() (per product: the audit's system
- *     quantity plus the bin differences),
+ *     StockAuditService::recordCount() (per product: core's system quantity
+ *     plus the bin differences found when the bins were counted, so stock
+ *     that moved since stays moved),
  *  2. the core audit is completed through StockAuditService::complete(),
  *     which books one `recount` stock adjustment per product that differs,
- *     referencing the audit, through StockAdjustment::adjust(),
+ *     referencing the audit, through StockAdjustment::adjust(). When core
+ *     asks for a variance review first, the approval is that review: it is
+ *     recorded through StockAuditReviewService::decide(), as the approver
+ *     and under core's permission and self-approval rules,
  *  3. each counted bin is brought to its counted quantity through core's
  *     ProductLocationStockService::applyDelta() (see settleBins(): core
  *     versions differ in what completion does to bins), so the per-bin
@@ -52,6 +60,8 @@ use Inventoros\Plugins\CycleCounts\Support\Permissions;
  */
 final class ReviewService
 {
+    private const REVIEW_PERMISSIONS_NEEDED = 'Differences on this stock audit need a variance review, so approving needs View Stock Audits and Approve Stock Adjustments.';
+
     public function __construct(
         private readonly CountAccess $access,
         private readonly CountingService $counting,
@@ -213,6 +223,10 @@ final class ReviewService
             }
         }
 
+        if ($this->needsVarianceReview($count)) {
+            return $this->varianceReviewBlocker($approver, $count);
+        }
+
         // When the organization sends stock adjustments to approval, booking
         // the differences of this count needs the same approval permission.
         if ($this->needsAdjustmentApprover($count) && ! $approver->hasPermission(ApprovalService::permissionFor(ApprovalService::STOCK_ADJUSTMENT))) {
@@ -245,6 +259,11 @@ final class ReviewService
                     throw CountRefusal::conflict('The stock audit behind this count was completed or removed outside cycle counts; nothing was booked.', 'closed_in_core');
                 }
 
+                $problem = AuditLines::problem($audit);
+                if ($problem !== null) {
+                    throw CountRefusal::conflict($problem[0].' Nothing was booked.', $problem[1]);
+                }
+
                 $lines = CountLine::query()->where('count_id', $locked->id)->get();
 
                 // Lock every product once, in id order, before core books
@@ -258,9 +277,9 @@ final class ReviewService
 
                 $before = $this->binSnapshot($lines);
 
-                $this->writeCountsToAudit($audit, $lines, $approver);
+                $this->writeCountsToAudit($locked, $audit, $lines, $products, $approver);
 
-                $posted = CompletionGuard::allow($audit->id, fn () => $this->audits->complete($audit->fresh(), $approver, allowUncounted: true));
+                $posted = $this->completeAudit($audit, $lines, $approver, $note);
 
                 $this->settleBins($lines, $before, $products);
 
@@ -444,10 +463,7 @@ final class ReviewService
                 try {
                     $this->bins->applyDelta($products[$productId], (int) $locationId, $delta, allowNegativeBin: false);
                 } catch (InsufficientStockException) {
-                    throw CountRefusal::conflict(
-                        'Stock left a counted bin after it was counted, so its difference cannot be booked. Request a recount of that bin.',
-                        'bin_moved',
-                    );
+                    throw $this->binMoved();
                 }
             }
         }
@@ -472,6 +488,105 @@ final class ReviewService
         return $net;
     }
 
+    /**
+     * Complete the core audit, recording its variance review first when core
+     * asks for one.
+     *
+     * Core decides whether the review is needed and refuses the completion
+     * with `unreviewed_variances` until it is recorded (a refused completion
+     * books nothing). Cores without the review never answer that.
+     *
+     * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
+     */
+    private function completeAudit(StockAudit $audit, $lines, User $approver, ?string $note): int
+    {
+        $complete = fn (): int => CompletionGuard::allow($audit->id, fn () => $this->audits->complete($audit->fresh(), $approver, allowUncounted: true));
+
+        try {
+            return $complete();
+        } catch (InvalidStateException $e) {
+            if ($e->errorCode !== 'unreviewed_variances' || ! class_exists(StockAuditReviewService::class)) {
+                throw $e;
+            }
+        }
+
+        $this->reviewVariances($audit->fresh(), $lines, $approver, $note);
+
+        return $complete();
+    }
+
+    /**
+     * Record this approval as core's variance review of the counted products
+     * that differ. Audit lines that are not on the count are not reviewed:
+     * the approver never saw them.
+     *
+     * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
+     */
+    private function reviewVariances(StockAudit $audit, $lines, User $approver, ?string $note): void
+    {
+        $note = trim((string) $note);
+        $notes = mb_substr('Basic Cycle Counts approval'.($note === '' ? '' : ': '.$note), 0, 500);
+
+        foreach ($audit->items()->whereIn('product_id', $lines->pluck('product_id')->unique()->all())->orderBy('id')->get() as $item) {
+            if (! StockAuditReviewService::needsReview($item)) {
+                continue;
+            }
+
+            try {
+                app(StockAuditReviewService::class)->decide($audit, $item, $approver, 'approved', $item->count_revision, $notes);
+            } catch (InvalidStateException $e) {
+                throw $e->errorCode === 'self_approval' ? CountRefusal::forbidden($e->getMessage()) : $e;
+            } catch (HttpException $e) {
+                throw $e->getStatusCode() === 403 ? CountRefusal::forbidden(self::REVIEW_PERMISSIONS_NEEDED) : $e;
+            }
+        }
+    }
+
+    /**
+     * Whether core will ask for a variance review before it books this
+     * count: the audit requires one, or (since Inventoros 2.6) the
+     * organization sends stock adjustments to approval, whatever the size of
+     * the difference.
+     */
+    private function needsVarianceReview(CycleCount $count): bool
+    {
+        if (! class_exists(StockAuditReviewService::class)) {
+            return false;
+        }
+
+        $audit = StockAudit::query()->whereKey($count->stock_audit_id)->first();
+        $required = (bool) $audit?->require_variance_approval
+            || (method_exists(StockAuditService::class, 'organizationRequiresReview') && StockAuditService::organizationRequiresReview((int) $count->organization_id));
+
+        return $required && array_filter($this->netByProduct($count)) !== [];
+    }
+
+    /**
+     * Why core would not take the variance review from $approver, checked up
+     * front so the review page can say it. Core checks again when it records
+     * the review.
+     */
+    private function varianceReviewBlocker(User $approver, CycleCount $count): ?string
+    {
+        if (! $approver->hasPermission('view_stock_audits') || ! $approver->hasPermission(ApprovalService::permissionFor(ApprovalService::STOCK_ADJUSTMENT))) {
+            return self::REVIEW_PERMISSIONS_NEEDED;
+        }
+
+        if ($approver->isAdmin() && ApprovalSettings::forOrganization($count->organization_id)->adminsCanSelfApprove) {
+            return null;
+        }
+
+        // Core records one counter per audit line. A line here can be several
+        // bins, and having counted any of them makes it the approver's own.
+        $counted = CountLine::query()
+            ->where('count_id', $count->id)
+            ->where('last_counter_id', $approver->id)
+            ->whereIn('product_id', array_keys(array_filter($this->netByProduct($count))))
+            ->exists();
+
+        return $counted ? 'You counted stock that differs on this count, so someone else has to approve it.' : null;
+    }
+
     private function needsAdjustmentApprover(CycleCount $count): bool
     {
         if (! ApprovalSettings::forOrganization($count->organization_id)->stockAdjustmentsEnabled) {
@@ -493,17 +608,25 @@ final class ReviewService
     }
 
     /**
-     * Roll the bin lines up into the core audit items: per product, the
-     * audit's system quantity plus the sum of the bin differences (bins not
-     * on the count are taken as recorded). Recorded under the last counter
-     * when they may still reach the location, else under the approver.
+     * Roll the bin lines up into the core audit items: per product, core's
+     * system quantity plus the sum of the bin differences (bins not on the
+     * count are taken as recorded), so core books exactly that sum. Recorded
+     * under the last counter when they may still reach the location, else
+     * under whoever submitted the count, else under the approver.
+     *
+     * The system quantity is the one from when the audit started, or, since
+     * Inventoros 2.6, the stock on hand when the count is recorded (which is
+     * now). They differ only when stock moved in between: the count is then
+     * measured against what is on hand, and once more against the system
+     * quantity core kept when that is another one.
      *
      * @param  \Illuminate\Support\Collection<int, CountLine>  $lines
+     * @param  \Illuminate\Support\Collection<int, Product>  $products  locked by the caller
      */
-    private function writeCountsToAudit(StockAudit $audit, $lines, User $approver): void
+    private function writeCountsToAudit(CycleCount $count, StockAudit $audit, $lines, $products, User $approver): void
     {
         $byProduct = $lines->groupBy('product_id');
-        $counters = User::query()->whereIn('id', $lines->pluck('last_counter_id')->filter()->unique()->all())->get()->keyBy('id');
+        $people = User::query()->whereIn('id', $lines->pluck('last_counter_id')->push($count->submitted_by)->filter()->unique()->all())->get()->keyBy('id');
 
         foreach ($audit->items()->get() as $item) {
             $productLines = $byProduct->get($item->product_id);
@@ -512,18 +635,78 @@ final class ReviewService
             }
 
             $difference = $productLines->sum(fn (CountLine $line) => (int) $line->counted_quantity - $line->expected_quantity);
-            $counted = max(0, $item->system_quantity + $difference);
+            $product = $products[$item->product_id];
+            $locationId = ($audit->getAttributes()['warehouse_id'] ?? null) !== null ? $item->location_id : $audit->warehouse_location_id;
+            $onHand = $locationId === null ? (int) $product->stock : $this->bins->onHandAt($product, (int) $locationId);
+            $moved = $onHand !== (int) $item->system_quantity;
+            $counted = $moved ? $onHand + $difference : max(0, $onHand + $difference);
+
+            if ($counted < 0) {
+                throw $locationId === null ? $this->stockMoved($product) : $this->binMoved();
+            }
             $bins = $productLines->count();
             $note = 'Basic Cycle Counts: '.$bins.' '.($bins === 1 ? 'line' : 'lines').' counted';
 
-            $counter = $counters->get($productLines->last()->last_counter_id);
+            // The approver comes last: core does not let people approve a
+            // count recorded under their own name.
+            $candidates = array_values(array_filter([
+                $people->get($productLines->last()->last_counter_id),
+                $people->get($count->submitted_by),
+                $approver,
+            ]));
 
-            try {
-                $this->audits->recordCount($audit, $item, $counter ?? $approver, $counted, $note);
-            } catch (AuthorizationException) {
-                $this->audits->recordCount($audit, $item, $approver, $counted, $note);
+            $this->recordCount($audit, $item, $candidates, $counted, $note);
+
+            if ($moved && (int) $item->system_quantity !== $onHand) {
+                $counted = (int) $item->system_quantity + $difference;
+                if ($counted < 0) {
+                    throw $this->stockMoved($product);
+                }
+                $this->recordCount($audit, $item, $candidates, $counted, $note);
+            }
+
+            // Core books this without asking whether the total can take it.
+            $booked = $counted - (int) $item->system_quantity;
+            if ($booked < 0 && (int) $product->stock + $booked < 0) {
+                throw $this->stockMoved($product);
             }
         }
+    }
+
+    /**
+     * Record the count under the first of $candidates core accepts.
+     *
+     * @param  array<int, User>  $candidates
+     */
+    private function recordCount(StockAudit $audit, StockAuditItem $item, array $candidates, int $counted, string $note): void
+    {
+        foreach ($candidates as $index => $candidate) {
+            try {
+                $this->audits->recordCount($audit, $item, $candidate, $counted, $note);
+
+                return;
+            } catch (AuthorizationException $e) {
+                if ($index === array_key_last($candidates)) {
+                    throw $e;
+                }
+            }
+        }
+    }
+
+    private function stockMoved(Product $product): CountRefusal
+    {
+        return CountRefusal::conflict(
+            "Stock of {$product->sku} left after it was counted, so booking its difference would take it below zero. Send the count back and request a recount.",
+            'stock_moved',
+        );
+    }
+
+    private function binMoved(): CountRefusal
+    {
+        return CountRefusal::conflict(
+            'Stock left a counted bin after it was counted, so its difference cannot be booked. Send the count back and request a recount of that bin.',
+            'bin_moved',
+        );
     }
 
     /**

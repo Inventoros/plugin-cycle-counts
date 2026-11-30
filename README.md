@@ -92,7 +92,7 @@ Each count copies these when it is created, and the form lets a manager change t
 
 ## How a count works
 
-1. **Create** (manager): choose a bin, SKUs or a draft stock audit, an assignee and a due date. The plugin creates the core stock audit, starts it (core takes the system quantities now) and makes one line per product and bin with the bin's quantity as the expected quantity.
+1. **Create** (manager): choose a bin, SKUs or a draft stock audit, an assignee and a due date. The plugin creates the core stock audit, starts it (core takes the system quantities now) and makes one line per product and bin with the bin's quantity as the expected quantity. When a line is counted or recounted, its expected quantity becomes what is on record at that moment, so stock that moved in the meantime is not mistaken for a difference.
 2. **Count** (counter): from **My counts**, open the counting screen. Scan the bin label, scan items, press Enter. Lines outside the tolerance go back for a recount; with the second-counter rule they appear in other counters' queues. Counting never touches stock or the core audit.
 3. **Review** (reviewer): when every line is counted the count moves to review. Give each difference a reason, ask for recounts where needed, then submit for approval.
 4. **Approve** (approver, not the submitter): approving books the differences (see below). Rejecting sends the count back to review with a note.
@@ -107,7 +107,7 @@ The plugin registers four permissions. Each needs the core permission listed nex
 |-------------------|-------------|-----------------------------|
 | `cycle-counts.count` | See My counts, count, print count sheets | none |
 | `cycle-counts.review` | See expected and counted quantities, request recounts, give reasons, submit, see history | none |
-| `cycle-counts.approve` | Approve or reject a submitted count | `manage_stock_audits` (and `approve_stock_adjustments` when the organization requires approval for adjustments of that size) |
+| `cycle-counts.approve` | Approve or reject a submitted count | `manage_stock_audits` (and `view_stock_audits` with `approve_stock_adjustments` when core asks for a variance review, see [below](#how-it-changes-inventory); before Inventoros 2.6, `approve_stock_adjustments` when the organization requires approval for adjustments of that size) |
 | `cycle-counts.manage` | Create, assign and cancel counts, edit settings, reasons and teams; count anything | `create_stock_audits` |
 
 Warehouse restrictions apply everywhere: a count at a location is visible only to users who may access that location's warehouse. A SKU count spans every bin, so, like the core stock audit behind it, it is for users with access to all warehouses.
@@ -122,11 +122,11 @@ Nothing changes stock until a count is approved. Counted quantities stay in the 
 
 On approval, in one database transaction with every product of the count locked:
 
-1. The bin lines are rolled up into the core audit items through `StockAuditService::recordCount()`: per product, the audit's system quantity plus the bin differences (bins not on the count are taken as recorded).
-2. The core audit is completed through `StockAuditService::complete()`. Core books one `recount` stock adjustment per product that differs, referencing the audit, through `StockAdjustment::adjust()`, so the ledger, webhooks and the audit page are exactly as for a core audit.
+1. The bin lines are rolled up into the core audit items through `StockAuditService::recordCount()`: per product, core's system quantity plus the bin differences found when the bins were counted (bins not on the count are taken as recorded). Stock that moved since stays moved: what gets booked is the difference, whether core measures it against the start of the audit or (since Inventoros 2.6) against the stock on hand.
+2. The core audit is completed through `StockAuditService::complete()`. Core books one `recount` stock adjustment per product that differs, referencing the audit, through `StockAdjustment::adjust()`, so the ledger, webhooks and the audit page are exactly as for a core audit. When the organization sends stock adjustments to approval (since Inventoros 2.6), or the audit itself requires variance approval, core wants every difference reviewed first. The approval is that review: it is recorded through `StockAuditReviewService::decide()` in the approver's name, under core's rules (the approver holds `view_stock_audits` and `approve_stock_adjustments` and did not count the stock that differs, unless an admin whose organization allows self-approval).
 3. Each counted bin is brought to its counted quantity through core's `ProductLocationStockService::applyDelta()`, measured against the bins as they were just before completion. Core versions differ in what completion does to bins (since Inventoros#254 a location audit books into the audited bin and an organization-wide one drains shortfalls in fulfilment order), so the plugin corrects only what core did not already do: the result is the same per-bin quantities on every core, and no difference is booked twice. Stock found in the wrong bin moves the bins without changing the total.
 
-If stock left a counted bin after it was counted (so its difference would take the bin below zero), approval is refused and nothing at all is booked; recount that bin. A second approval (a double click, two approvers at once) finds the count already completed and books nothing. Cancelling a count closes its core audit without booking anything.
+If stock left after it was counted, so that its difference would take the bin or the product total below zero, approval is refused and nothing at all is booked; send the count back and recount. A second approval (a double click, two approvers at once) finds the count already completed and books nothing. Cancelling a count closes its core audit without booking anything.
 
 ## For other plugins
 
@@ -162,7 +162,7 @@ The acting user must belong to the organization and may manage cycle counts; the
   - Core stock audit items are per product, so a count across several bins of one product cannot tell core which bin each difference belongs to; the plugin settles the bins through `ProductLocationStockService` in the same transaction.
   - There is no page slot on the core stock audit pages, so the plugin links to the audit instead of adding its review there.
   - Completing an open count's audit from the core page is refused through `stock_audit_completing` (Inventoros#254). Older cores have no such filter: there it books nothing and the plugin closes its count.
-  - Variants: core audits count products, not variants, so variant stock is not counted separately.
+  - Variants: lines are per product and bin, so on cores that audit variants (Inventoros 2.1 and later) products with variants are refused, and so are warehouse audits with a line per bin of a product; count those with a stock audit. On older cores audits count products, not variants.
 
 ## Develop and test
 

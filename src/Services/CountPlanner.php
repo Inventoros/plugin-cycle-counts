@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Team;
+use Inventoros\Plugins\CycleCounts\Support\AuditLines;
 use Inventoros\Plugins\CycleCounts\Support\Members;
 use Inventoros\Plugins\CycleCounts\Support\Permissions;
 use Inventoros\Plugins\CycleCounts\Support\Settings;
@@ -227,6 +228,11 @@ final class CountPlanner
      */
     private function createLines(CycleCount $count, StockAudit $audit, ?array $onlyLocations = null): void
     {
+        $problem = AuditLines::problem($audit);
+        if ($problem !== null) {
+            throw CountRefusal::invalid($problem[0], $problem[1]);
+        }
+
         $items = $audit->items()->with(['product' => fn ($q) => $q->withoutGlobalScopes()])->get();
         $productIds = $items->pluck('product_id')->all();
 
