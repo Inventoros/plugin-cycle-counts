@@ -6,6 +6,7 @@ namespace Inventoros\Plugins\CycleCounts\Services;
 
 use App\Models\Inventory\Product;
 use App\Models\Inventory\ProductLocationStock;
+use App\Models\Inventory\StockAudit;
 use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\ProductLocationStockService;
@@ -15,6 +16,7 @@ use Inventoros\Plugins\CycleCounts\Models\CountEntry;
 use Inventoros\Plugins\CycleCounts\Models\CountLine;
 use Inventoros\Plugins\CycleCounts\Models\CycleCount;
 use Inventoros\Plugins\CycleCounts\Models\Recount;
+use Inventoros\Plugins\CycleCounts\Support\AuditLines;
 
 /**
  * Records counted quantities. Counting never touches stock or the core
@@ -84,6 +86,11 @@ final class CountingService
                     throw CountRefusal::conflict('This line has already been counted.', 'already_counted');
                 }
 
+                // Before anything is read without a lock: on MySQL the first
+                // plain read fixes what the later ones see, and a movement
+                // that commits while we wait for this lock would be missed.
+                $product = Product::withoutGlobalScopes()->withTrashed()->whereKey($line->product_id)->lockForUpdate()->first();
+
                 if (! $this->access->canCountLine($user, $locked, $line)) {
                     throw CountRefusal::forbidden($this->whyNot($user, $locked, $line));
                 }
@@ -108,7 +115,7 @@ final class CountingService
                 }
 
                 $line->fill([
-                    'expected_quantity' => $this->expectedNow($locked, $line),
+                    'expected_quantity' => $this->expectedNow($locked, $line, $product),
                     'counted_quantity' => $quantity,
                     'first_counter_id' => $line->first_counter_id ?? $user->id,
                     'last_counter_id' => $user->id,
@@ -159,19 +166,34 @@ final class CountingService
      * moved since the count was created (or since the previous round) is
      * already gone from, or added to, the shelf: measured against an older
      * quantity it would be booked a second time.
+     *
+     * @param  Product|null  $product  locked by the caller
      */
-    private function expectedNow(CycleCount $count, CountLine $line): int
+    private function expectedNow(CycleCount $count, CountLine $line, ?Product $product): int
     {
-        $product = Product::withoutGlobalScopes()->withTrashed()->whereKey($line->product_id)->lockForUpdate()->first();
-
         if ($product === null || ($line->binned && $line->location_id === null)) {
             return $line->expected_quantity;
         }
 
         // A product counted as a whole may have been put into bins since.
-        $inBin = $line->binned || ($count->location_id !== null && ProductLocationStock::query()->where('product_id', $product->id)->exists());
+        $inBin = $line->binned || ($this->countsOneBin($count, $line) && ProductLocationStock::query()->where('product_id', $product->id)->exists());
 
         return $inBin ? $this->bins->quantityAt($product, (int) $line->location_id) : (int) $product->stock;
+    }
+
+    /**
+     * Whether core measures this line at its location, not over the whole
+     * organization.
+     */
+    private function countsOneBin(CycleCount $count, CountLine $line): bool
+    {
+        if ($count->location_id !== null) {
+            return true;
+        }
+
+        $audit = $line->location_id === null ? null : StockAudit::query()->whereKey($count->stock_audit_id)->first();
+
+        return $audit !== null && AuditLines::areBinsOfAWarehouse($audit);
     }
 
     /**

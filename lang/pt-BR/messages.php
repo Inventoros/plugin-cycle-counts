@@ -3,6 +3,7 @@
 return [
     'saved' => 'Salvo.',
     'created' => 'Contagem cíclica criada. Os contadores já podem começar.',
+    'variants_skipped' => 'Os produtos com variantes ficaram de fora (:skus). Conte-os com uma auditoria de estoque.',
     'recount_requested' => 'Recontagem solicitada.',
     'submitted' => 'Contagem enviada para aprovação.',
     'approved' => '{0} Contagem aprovada. Nenhuma diferença a lançar.|{1} Contagem aprovada. :count ajuste de estoque lançado.|[2,*] Contagem aprovada. :count ajustes de estoque lançados.',

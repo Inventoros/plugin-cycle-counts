@@ -10,7 +10,12 @@ All notable changes to this plugin are documented here. The format follows [Keep
 - When the last counter can no longer reach the warehouse, the count is recorded in core under whoever submitted it instead of under the approver.
 - Stock that moves while a count is open is no longer misbooked. On Inventoros 2.6 and later, stock sold or received between counting and approval was undone in the product total, which then disagreed with its bins. On every version, stock that moved between creating the count and counting (or recounting) a line was booked a second time. A line is now measured against what is on record when it is counted, and approval books exactly that difference on top of whatever moved since.
 - An approval that would take a product or a bin below zero is refused on every version, says which product when it is the total, and books nothing. A recount after the refusal can be approved.
-- On Inventoros versions that audit variants, or a line per bin of a warehouse, a product with several audit lines had its difference booked on each of them. Cycle counts of products with variants, and of audits with a line per bin, are now refused with the products named. Counts of them that are already open can be cancelled but not approved.
+- On Inventoros versions that audit variants, or a line per bin of a warehouse, a product with several audit lines had its difference booked on each of them. A count of SKUs or of a location now leaves products with variants out and names them in a notice. Counts of nothing else, of draft audits with such products, and of audits with a line per bin, are refused with the products named. Counts of them that are already open can be cancelled but not approved.
+- A count of a draft audit that is limited to a warehouse no longer has lines for the same product's bins in other warehouses. Their differences were booked in the audited bin and cut off at zero there, so the product total and its bins disagreed.
+- A difference is never cut off at zero any more, on any kind of count: an approval that cannot book all of it is refused and books nothing. A product that is below zero on record and has no difference does not hold the count up.
+- Stock found in a bin of a product whose home location had no bin yet was added twice: to the counted bin and to a new bin at the home location.
+- On Inventoros 2.1 and later, units found missing from a bin with stock reservations are booked as a physical correction, as core does. Such a count could never be approved, not even after a recount.
+- On MySQL, stock that moved at the very moment a line was counted or a count was approved could be missed, so the movement was undone or booked twice.
 
 ## [1.1.1] - 2026-10-07
 

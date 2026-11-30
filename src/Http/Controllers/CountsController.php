@@ -49,11 +49,18 @@ final class CountsController extends Controller
         return $this->attempt($request, function () use ($request, $planner, $validated) {
             $count = $planner->create($request->user(), $validated);
 
+            $skipped = $planner->skippedVariants;
+            $notice = $skipped === [] ? null : __('cycle-counts::messages.variants_skipped', [
+                'skus' => implode(', ', array_slice($skipped, 0, 5)).(count($skipped) > 5 ? ', ...' : ''),
+            ]);
+
             if ($request->expectsJson()) {
-                return response()->json(['count' => app(CountView::class)->summary($count)], 201);
+                return response()->json(['count' => app(CountView::class)->summary($count)] + ($notice === null ? [] : ['notice' => $notice]), 201);
             }
 
-            return redirect()->route('plg.cycle-counts.show', $count->id)->with('success', __('cycle-counts::messages.created'));
+            $redirect = redirect()->route('plg.cycle-counts.show', $count->id)->with('success', __('cycle-counts::messages.created'));
+
+            return $notice === null ? $redirect : $redirect->with('warning', $notice);
         });
     }
 
