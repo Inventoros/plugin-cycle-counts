@@ -52,7 +52,8 @@ final class VarianceMath
 
         $percent = self::percent($expected, $counted);
 
-        if ($percent === null || $percent > $tolerancePercent) {
+        // A one-unit difference on a large count can display as 0.00%.
+        if ($tolerancePercent === 0.0 || $percent === null || $percent > $tolerancePercent) {
             return true;
         }
 

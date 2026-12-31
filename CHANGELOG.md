@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- A zero percent tolerance flags every difference, even when a large count makes the displayed percentage round to zero.
+
 ## [1.1.2] - 2026-12-28
 
 ### Fixed
